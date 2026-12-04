@@ -13,9 +13,8 @@ function roundLabel(value){
 }
 const number = n => n.toLocaleString();
 const stageText = {prep:"Prepare",fight:"Incoming",break:"Sector clear"};
-const defaults={quality:"low",difficulty:"standard",sensitivity:1,volume:.55,vsync:true,fpsLimit:60,adaptive:true,showFps:false,...EFFECT_PRESETS.low,upscaler:"off",upscaleProfile:"quality",frameGeneration:1};
+const defaults={quality:"low",difficulty:"standard",sensitivity:1,volume:.55,vsync:true,fpsLimit:60,adaptive:true,showFps:false,...EFFECT_PRESETS.low};
 const FPS_LIMITS=[30,45,60,90,120,144,240,0];
-const FRAME_MULTIPLIERS=[1,2,3,4];
 const controls = {
   forward:["Move forward","KeyW"], back:["Move backward","KeyS"], left:["Strafe left","KeyA"], right:["Strafe right","KeyD"],
   sprint:["Sprint","ShiftLeft"], fire:["Fire (keyboard)","Space"], aim:["Aim (keyboard)","KeyZ"],
@@ -54,26 +53,28 @@ function saveLocal(key,value){
 }
 const storedSettings=readLocal("last-signal-settings",{});
 const savedPreset=Object.prototype.hasOwnProperty.call(GRAPHICS,storedSettings.quality)?storedSettings.quality:"low";
-const settings={...defaults,...EFFECT_PRESETS[savedPreset],...storedSettings};
+const settings={...defaults,...EFFECT_PRESETS[savedPreset]};
+const savedKeys=Object.keys(storedSettings);
+for(const id of savedKeys)if(Object.hasOwn(defaults,id))settings[id]=storedSettings[id];
 if(!DIFFICULTIES[settings.difficulty])settings.difficulty=defaults.difficulty;
 if(!Object.prototype.hasOwnProperty.call(GRAPHICS,settings.quality))settings.quality=defaults.quality;
 if(!FPS_LIMITS.includes(settings.fpsLimit))settings.fpsLimit=defaults.fpsLimit;
-if(typeof settings.frameGeneration==="boolean")settings.frameGeneration=settings.frameGeneration?2:1;
-if(!FRAME_MULTIPLIERS.includes(settings.frameGeneration))settings.frameGeneration=1;
 for(const id of ["vsync","adaptive","showFps","ao","reflections"])if(typeof settings[id]!=="boolean")settings[id]=defaults[id];
 const selectValues={
   lighting:["soft","balanced","cinematic"],rt:["off","low","high"],sharpness:["off","soft","strong"],
-  shadows:["off","contact","projected"],aa:Object.keys(AA_MODES),volumetric:["off","low","high"],
-  upscaler:Object.keys(UPSCALE_MODES),upscaleProfile:Object.keys(UPSCALE_PROFILES)
+  shadows:["off","contact","projected"],aa:Object.keys(AA_MODES),volumetric:["off","low","high"]
 };
-for(const [id,values] of Object.entries(selectValues))if(!values.includes(settings[id]))settings[id]=defaults[id];
+for(const [id,values] of Object.entries(selectValues))if(!values.includes(settings[id]))settings[id]=EFFECT_PRESETS[settings.quality][id];
+if(savedKeys.some(id=>settings[id]!==storedSettings[id]||!Object.hasOwn(defaults,id))){
+  saveLocal("last-signal-settings",settings);
+}
 let lastVolume=settings.volume||.55;
 let record=readLocal("last-signal-best",{round:0,kills:0,wins:0});
 const arenaProgress=readLocal("last-signal-arena-progress",{});
 let chosen=clamp(Math.trunc(Number(readLocal("last-signal-arena",0))||0),0,MAPS.length-1);
 let renderer,game,menu=null,previousFocus,binding=null;
-let frameTime=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,frameBatch=null,refreshInterval=0,frameChannel=null;
-let sampleStart=null,drawnFrames=0,presentedFrames=0,drawCost=0,resolutionStep=0,recoverySamples=0;
+let frameTime=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,refreshInterval=0,frameChannel=null;
+let sampleStart=null,drawnFrames=0,drawCost=0,resolutionStep=0,recoverySamples=0;
 const RESOLUTION_STEPS=[1,.87,.75,.64];
 let audio,master,noiseBuffer;
 const keys=new Set();
@@ -86,7 +87,6 @@ const mouseLocked = () => document.pointerLockElement===canvas;
 const held = action => keys.has(keyBindings[action]);
 
 let sessionLog=null;
-let lastRealFrame=null;
 const LOG_KEY="last-signal-session-log";
 function logEvent(event,details={}){
   if(!sessionLog||sessionLog.endedAt)return;
@@ -256,7 +256,7 @@ function newGun(id){const item=WEAPONS[id];return {id,ammo:item.mag,stock:item.r
 function start(){
   endSession("restarted");
   const graphics={...settings};delete graphics.volume;delete graphics.sensitivity;
-  sessionLog={version:11,startedAt:new Date().toISOString(),arena:MAPS[chosen].name,settings:graphics,events:[],frames:{base:0,generated:0,slowCallbacks:0}};
+  sessionLog={version:11,startedAt:new Date().toISOString(),arena:MAPS[chosen].name,settings:graphics,events:[],frames:{base:0,slowCallbacks:0}};
   logEvent("start",{round:1});
   saveSession();
   unlockAudio();
@@ -932,15 +932,8 @@ function fillSettings(){
 }
 function qualityNote(){
   $("quality-note").textContent=qualityCopy[settings.quality]+" · changing the preset resets its lighting and AA options";
-  $("upscaleProfile").disabled=settings.upscaler==="off"&&settings.aa!=="taau";
   $("aa-note").textContent=
     "MSAA uses hardware samples where supported and supersampling on fallback. CSAA-style and EQAA-style combine sampling with edge filters. TAA reduces history during motion.";
-
-  const scale=Math.round(UPSCALE_PROFILES[settings.upscaleProfile]*100);
-  $("upscale-note").textContent=(settings.upscaler==="off"&&settings.aa!=="taau"?"":scale+"% of base render resolution before adaptive scaling. ")+
-    "Upscaling reduces the cost of rendered frames. Frame generation fills presentation slots at the selected multiplier. With VSync, higher multipliers can reserve slots by lowering the base render rate."+
-    (settings.frameGeneration>1?" Sharp turns and scene cuts can temporarily fall back to real frames.":"")+
-    (settings.frameGeneration>1&&renderer?.frameBlendUnavailable?" This graphics context is using real frames only.":"");
 }
 function updateBindingButtons(message){
   $("panel-content").querySelectorAll("[data-bind]").forEach(button=>{
@@ -1015,14 +1008,11 @@ function showMenu(type){
       select("Volumetric lighting","volumetric",{off:"Off",low:"Low",high:"High"})+
       checkbox("Wet-surface highlights","reflections")+
       select("Edge sharpening","sharpness",{off:"Off",soft:"Soft",strong:"Strong"})+
-      '<h3 class="settings-heading">Image reconstruction</h3>'+
+      '<h3 class="settings-heading">Anti-aliasing and resolution</h3>'+
       select("Anti-aliasing","aa",Object.fromEntries(Object.entries(AA_MODES).map(([id,mode])=>[id,mode.name])))+
       '<p id="aa-note" class="setting-note"></p>'+
-      select("Upscaling","upscaler",{off:"Off",fsr1:"FSR-style 1 · Spatial",fsr2:"FSR-style 2 · Edge adaptive",fsr3:"FSR-style 3 · Enhanced detail",xess:"XeSS-style · Directional",dlss:"DLSS-style · Detail recovery"})+
-      select("Upscaling preset","upscaleProfile",{quality:"Quality",balanced:"Balanced",performance:"Performance",ultraPerformance:"Ultra Performance"})+
-      select("Frame generation","frameGeneration",{1:"1× · Real frames only",2:"2× · 1 generated",3:"3× · 2 generated",4:"4× · 3 generated"})+
       checkbox("Adaptive resolution","adaptive")+
-      '<p id="upscale-note" class="setting-note"></p></details>'+
+      '</details>'+
       buttons(outline("settings","Back to settings"),game&&!game.ended?primary("resume","Resume"):primary("back","Done"));
     fillSettings();
     qualityNote();
@@ -1165,14 +1155,14 @@ $("panel-content").addEventListener("input",e=>{
     fillSettings();
   }
   if(menu==="graphics")qualityNote();
-  if(["quality","shadows","aa","volumetric","ao","reflections","upscaler","upscaleProfile","lighting","rt","sharpness"].includes(id)&&game&&!game.ended){
+  if(["quality","shadows","aa","volumetric","ao","reflections","lighting","rt","sharpness"].includes(id)&&game&&!game.ended){
     if(["quality","ao","lighting","rt"].includes(id))renderer.build(game.map,settings.quality,settings);
     renderer.render(game,settings.quality,1,settings);
   }
   logEvent("setting changed",{setting:id});
   saveLocal("last-signal-settings",settings);
-  if(["quality","adaptive","fpsLimit","vsync","aa","upscaler","upscaleProfile","frameGeneration"].includes(id)){
-    resetFramePacing(id!=="frameGeneration");
+  if(["quality","adaptive","fpsLimit","vsync","aa"].includes(id)){
+    resetFramePacing(true);
     queueFrame();
   }
   if(id==="showFps")$("fps").hidden=!settings.showFps;
@@ -1357,14 +1347,12 @@ function stopFrame(){
     if(frameHandle.kind==="timer")clearTimeout(frameHandle.id);
     frameHandle=null;
   }
-  frameBatch=null;
-  lastRealFrame=null;
-  renderer?.resetFrameGeneration?.();
+  renderer?.resetTemporalHistory?.();
 }
 function resetFramePacing(resetResolution=false){
   stopFrame();
   frameTime=0;renderTime=0;hudTime=0;sampleStart=null;
-  drawnFrames=0;presentedFrames=0;
+  drawnFrames=0;
   refreshInterval=0;recoverySamples=0;
   if(resetResolution){resolutionStep=0;drawCost=0;}
   $("fps").hidden=!settings.showFps;
@@ -1386,26 +1374,21 @@ function queueFrame(){
     frameHandle={kind:"message"};
     frameChannel.port2.postMessage(token);
   }else{
-    const due=frameBatch?Math.min(frameBatch.nextAt,renderTime):renderTime;
-    frameHandle={kind:"timer",id:setTimeout(()=>run(performance.now()),Math.max(0,Math.ceil(due-performance.now())))};
+    frameHandle={kind:"timer",id:setTimeout(()=>run(performance.now()),Math.max(0,Math.ceil(renderTime-performance.now())))};
   }
 }
-function showFrameRate(base, output=null){
-  $("fps-base").textContent=base;
-  $("fps-output").hidden=output===null;
-  $("fps-output").textContent=output===null?"":"/"+output;
-  $("fps").setAttribute("aria-label",output===null?
-    base+" base FPS":base+" base FPS, "+output+" output FPS");
+function showFrameRate(fps){
+  $("fps").textContent=fps+" FPS";
 }
 function measureFrames(now){
   if(sampleStart===null)sampleStart=now;
   const seconds=(now-sampleStart)/1000;
   if(seconds<1.05)return;
-  const base=Math.round(drawnFrames/seconds),output=Math.round(presentedFrames/seconds);
+  const fps=Math.round(drawnFrames/seconds);
   const cap=settings.fpsLimit||Infinity;
   const target=settings.vsync?Math.min(cap,1000/(refreshInterval||1000/60)):cap;
-  if(settings.adaptive&&settings.frameGeneration===1&&Number.isFinite(target)){
-    if(base+2<target*.92||drawCost>780/target){
+  if(settings.adaptive&&Number.isFinite(target)){
+    if(fps+2<target*.92||drawCost>780/target){
       resolutionStep=Math.min(RESOLUTION_STEPS.length-1,resolutionStep+1);
       recoverySamples=0;
     }else if(++recoverySamples>=7){
@@ -1413,8 +1396,8 @@ function measureFrames(now){
       recoverySamples=0;
     }
   }
-  if(settings.showFps)showFrameRate(base,settings.frameGeneration>1?output:null);
-  sampleStart=now;drawnFrames=0;presentedFrames=0;
+  if(settings.showFps)showFrameRate(fps);
+  sampleStart=now;drawnFrames=0;
 }
 function refreshEstimate(elapsed){
   if(!settings.vsync||elapsed<2||elapsed>55)return;
@@ -1434,40 +1417,15 @@ function frame(now){
   for(let i=0;i<steps&&!game.ended;i++)update(dt/steps);
   if(game.ended)return;
   const tolerance=settings.vsync?.8:.2;
-  const p=game.player;
-  const capInterval=settings.fpsLimit?1000/settings.fpsLimit:0;
-  const responsive=frameBatch&&lastRealFrame&&now-lastRealFrame.at+tolerance>=capInterval&&
-    ((p.flash>game.time&&p.flash!==lastRealFrame.flash)||
-    Math.abs(Math.sin((p.yaw-lastRealFrame.yaw)*.5))>.078||
-    Math.abs(p.pitch-lastRealFrame.pitch)>.15||activeOptic(game)!==lastRealFrame.optic);
-  const baseReady=responsive||now+tolerance>=renderTime;
   if(sessionLog&&!sessionLog.endedAt&&elapsed>50)sessionLog.frames.slowCallbacks++;
-  if(frameBatch&&now+tolerance>=frameBatch.nextAt&&(!baseReady||!settings.vsync&&!responsive)){
-    const {start,spacing,count,next}=frameBatch;
-    const step=spacing&&settings.vsync?Math.min(count,Math.max(next,Math.floor((now+tolerance-start)/spacing))):next;
-    const drew=renderer.presentQueuedFrame(step/count,game);
-    if(drew){presentedFrames++;if(sessionLog&&!sessionLog.endedAt)sessionLog.frames.generated++;}
-    frameBatch=drew&&step<count-1?{start,spacing,count,next:step+1,nextAt:start+(step+1)*spacing}:null;
-  }else if(baseReady){
-    const count=renderer.frameBlendUnavailable?1:settings.frameGeneration;
-    const displayPeriod=refreshInterval||1000/60;
-    const interval=settings.vsync&&count>1?Math.max(capInterval,displayPeriod*count):capInterval;
+  if(now+tolerance>=renderTime){
+    const interval=settings.fpsLimit?1000/settings.fpsLimit:0;
     renderTime=interval&&renderTime&&now-renderTime<interval?renderTime+interval:now+interval;
-    lastRealFrame={at:now,flash:p.flash,yaw:p.yaw,pitch:p.pitch,optic:activeOptic(game)};
     const started=performance.now();
-    const inserted=renderer.render(game,settings.quality,RESOLUTION_STEPS[resolutionStep],settings,count);
-    const spacing=Math.max(0,(renderTime-now)/count);
-    frameBatch=inserted?{start:now,spacing,count,next:1,nextAt:now+spacing}:null;
-    if(sessionLog&&!sessionLog.endedAt){
-      sessionLog.frames.base++;
-      if(renderer.frameBlendUnavailable&&!sessionLog.frames.frameGenerationFallback){
-        sessionLog.frames.frameGenerationFallback=true;
-        logEvent("frame generation unavailable");
-      }
-    }
-    if(!inserted&&count>1)renderTime=now+capInterval;
+    renderer.render(game,settings.quality,RESOLUTION_STEPS[resolutionStep],settings);
+    if(sessionLog&&!sessionLog.endedAt)sessionLog.frames.base++;
     drawCost=drawCost*.88+(performance.now()-started)*.12;
-    drawnFrames++;presentedFrames++;
+    drawnFrames++;
   }
   if(now>=hudTime){hudTime=now+70;refreshHud();}
   measureFrames(now);
