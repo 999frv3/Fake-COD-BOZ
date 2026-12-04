@@ -407,11 +407,11 @@ class ImagePass {
       varying vec2 uv;
       uniform sampler2D scene,history;
       uniform vec2 texel,resolveStep;
-      uniform float upscale,antialias,resolveMode,historyWeight,sharp;
+      uniform float antialias,resolveMode,historyWeight,sharp;
       float luminance(vec3 rgb){return dot(rgb,vec3(.299,.587,.114));}
       void main(){
         vec3 c=texture2D(scene,uv).rgb;
-        if(upscale<.5&&antialias<.5&&resolveMode<.5&&historyWeight<.01&&sharp<.01){
+        if(antialias<.5&&resolveMode<.5&&historyWeight<.01&&sharp<.01){
           gl_FragColor=vec4(c,1.0);
           return;
         }
@@ -435,29 +435,6 @@ class ImagePass {
           if(resolveMode>2.5){
             result=(result+(texture2D(scene,uv+b).rgb+texture2D(scene,uv-b).rgb)*.5)*.5;
           }
-        }
-        if(upscale>1.5&&upscale<3.5&&contrast>.032){
-          vec3 along=(texture2D(scene,uv-axis*.55).rgb+texture2D(scene,uv+axis*.55).rgb)*.5;
-          result=mix(c,along,.62);
-        }
-        if(upscale>=3.5&&upscale<4.5&&contrast>.027){
-          vec2 gradient=vec2(le-lw,ln-ls);
-          vec2 direction=normalize(vec2(-gradient.y,gradient.x)+vec2(.00001));
-          vec2 stepAlong=direction*texel*.71;
-          vec3 along=(texture2D(scene,uv-stepAlong).rgb+texture2D(scene,uv+stepAlong).rgb)*.5;
-          result=mix(c,along,.67);
-        }
-        if(upscale>=4.5){
-          vec3 diag=(texture2D(scene,uv+texel*.67).rgb+texture2D(scene,uv-texel*.67).rgb+
-            texture2D(scene,uv+vec2(texel.x,-texel.y)*.67).rgb+
-            texture2D(scene,uv-vec2(texel.x,-texel.y)*.67).rgb)*.25;
-          result=mix(result,c+(c-diag)*.35,contrast>.08?.45:.72);
-        }
-        if(upscale>.5){
-          float strength=upscale>=4.5?.35:upscale>=3.5?.16:upscale>2.5?.53:upscale>1.5?.21:.30;
-          vec3 lo=min(c,min(min(n,s),min(w,e)));
-          vec3 hi=max(c,max(max(n,s),max(w,e)));
-          result=clamp(result+(c-average)*strength,lo,hi);
         }
         if(antialias>.5&&contrast>max(.033,maxL*.12)){
           vec3 edge=(texture2D(scene,uv+across*.46).rgb+texture2D(scene,uv-across*.46).rgb)*.5;
@@ -487,7 +464,6 @@ class ImagePass {
     if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(this.program));
     this.corner=gl.getAttribLocation(this.program,"corner");
     this.texel=gl.getUniformLocation(this.program,"texel");
-    this.upscale=gl.getUniformLocation(this.program,"upscale");
     this.antialias=gl.getUniformLocation(this.program,"antialias");
     this.scene=gl.getUniformLocation(this.program,"scene");
     this.history=gl.getUniformLocation(this.program,"history");
@@ -553,15 +529,15 @@ class ImagePass {
     gl.bindFramebuffer(gl.FRAMEBUFFER,ready?this.drawTarget():null);
     return ready;
   }
-  present(output,historyWeight,target=null,history=null){
-    const {screenWidth:width,screenHeight:height,upscale,mode,sharpness}=output;
+  present(output,historyWeight){
+    const {screenWidth:width,screenHeight:height,mode,sharpness}=output;
     const gl=this.gl;
     if(this.samples){
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.msTarget);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.target);
       gl.blitFramebuffer(0,0,this.width,this.height,0,0,this.width,this.height,gl.COLOR_BUFFER_BIT,gl.NEAREST);
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER,target);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,width,height);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.program);
@@ -574,159 +550,47 @@ class ImagePass {
     gl.uniform1i(this.history,1);
     gl.uniform2f(this.texel,1/this.width,1/this.height);
     gl.uniform2f(this.resolveStep,1/width,1/height);
-    gl.uniform1f(this.upscale,upscale);
     gl.uniform1f(this.antialias,mode.edge||0);
     gl.uniform1f(this.resolveMode,mode.resolve||0);
-    gl.uniform1f(this.historyWeight,historyWeight);
+    gl.uniform1f(this.historyWeight,this.historyValid?historyWeight:0);
     gl.uniform1f(this.sharp,sharpness);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D,history||this.color);
+    gl.bindTexture(gl.TEXTURE_2D,this.historyTexture||this.color);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST);
+    if(mode.temporal)this.storeHistory(width,height);
   }
-}
-
-class FrameBlend {
-  constructor(gl){
-    this.gl=gl;
-    this.program=gl.createProgram();
-    gl.attachShader(this.program,compile(gl,gl.VERTEX_SHADER,`
-      attribute vec2 corner;
-      varying vec2 uv;
-      void main(){uv=corner*.5+.5;gl_Position=vec4(corner,0.0,1.0);}
-    `));
-    gl.attachShader(this.program,compile(gl,gl.FRAGMENT_SHADER,`
-      precision mediump float;
-      varying vec2 uv;
-      uniform sampler2D older,newer;
-      uniform vec2 shift;
-      uniform float phase;
-      void main(){
-        if(phase>.999){
-          gl_FragColor=vec4(texture2D(newer,uv).rgb,1.0);
-          return;
-        }
-        vec2 sampleAt=uv+shift;
-        vec3 current=texture2D(newer,sampleAt).rgb;
-        vec3 previous=texture2D(older,sampleAt).rgb;
-        vec3 delta=current-previous;
-        float confidence=1.0-smoothstep(.06,.22,length(delta));
-        vec3 result=clamp(current+delta*(phase*.55*confidence),0.0,1.0);
-        gl_FragColor=vec4(result,1.0);
-      }
-    `));
-    gl.linkProgram(this.program);
-    if(!gl.getProgramParameter(this.program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(this.program));
-    this.corner=gl.getAttribLocation(this.program,"corner");
-    this.older=gl.getUniformLocation(this.program,"older");
-    this.newer=gl.getUniformLocation(this.program,"newer");
-    this.shift=gl.getUniformLocation(this.program,"shift");
-    this.phase=gl.getUniformLocation(this.program,"phase");
-    this.quad=gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER,this.quad);
-    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-    this.textures=[gl.createTexture(),gl.createTexture()];
-    this.targets=[gl.createFramebuffer(),gl.createFramebuffer()];
-    this.index=0;this.width=0;this.height=0;
-    this.reset();
-  }
-  reset(){
-    this.previous=null;
-    this.shiftX=0;this.shiftY=0;
-    this.queued=false;
-  }
-  dispose(){
+  storeHistory(width,height){
     const gl=this.gl;
-    for(const texture of this.textures)gl.deleteTexture(texture);
-    for(const target of this.targets)gl.deleteFramebuffer(target);
-    gl.deleteBuffer(this.quad);
-    gl.deleteProgram(this.program);
-  }
-  prepare(width,height){
-    const gl=this.gl;
-    gl.activeTexture(gl.TEXTURE0);
-    if(this.width!==width||this.height!==height){
-      this.reset();
-      this.width=0;this.height=0;
-      for(let i=0;i<this.textures.length;i++){
-        const texture=this.textures[i];
-        gl.bindTexture(gl.TEXTURE_2D,texture);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-        gl.bindFramebuffer(gl.FRAMEBUFFER,this.targets[i]);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
-        if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){
-          gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-          return false;
-        }
-      }
-      this.width=width;this.height=height;
-    }
-    this.index^=1;
-    return true;
-  }
-  target(){return this.targets[this.index];}
-  history(){return this.previous?this.textures[this.index^1]:null;}
-  present(state,fov,count){
-    const {width,height}=this;
-    const p=state.player,before=this.previous;
-    const gun=p.loadout[p.slot].id;
-    this.previous={time:state.time,map:state.map,fov,x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch,gun};
-    this.queued=false;
-    if(count<=1||!before||before.map!==state.map||before.gun!==gun||before.fov!==fov){
-      this.draw(1);return false;
-    }
-    const dyaw=Math.atan2(Math.sin(p.yaw-before.yaw),Math.cos(p.yaw-before.yaw));
-    const dpitch=p.pitch-before.pitch,dt=state.time-before.time;
-    if(dt<=0||dt>.20||Math.abs(dyaw)>.43||Math.abs(dpitch)>.33||
-       Math.hypot(p.x-before.x,p.z-before.z)>.92){
-      this.draw(1);return false;
-    }
-    const viewScale=.5/Math.tan(fov*.5);
-    this.shiftX=clamp(dyaw*viewScale*height/width,-.16,.16);
-    this.shiftY=clamp(dpitch*viewScale,-.16,.16);
-    this.draw(1);
-    this.queued=true;
-    return true;
-  }
-  draw(phase){
-    const gl=this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-    gl.viewport(0,0,this.width,this.height);
-    gl.disable(gl.DEPTH_TEST);
-    gl.useProgram(this.program);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D,this.textures[this.index]);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D,this.textures[this.index^1]);
-    gl.bindBuffer(gl.ARRAY_BUFFER,this.quad);
-    gl.enableVertexAttribArray(this.corner);
-    gl.vertexAttribPointer(this.corner,2,gl.FLOAT,false,0,0);
-    gl.uniform1i(this.newer,0);
-    gl.uniform1i(this.older,1);
-    gl.uniform2f(this.shift,this.shiftX,this.shiftY);
-    gl.uniform1f(this.phase,phase);
-    gl.drawArrays(gl.TRIANGLES,0,3);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.enable(gl.DEPTH_TEST);
-  }
-  presentQueued(phase,state){
-    if(!this.queued)return false;
-    const p=state?.player,base=this.previous;
-    if(p){
-      const angle=p.yaw-base.yaw,scale=.5/Math.tan(base.fov*.5);
-      this.shiftX=clamp(Math.atan2(Math.sin(angle),Math.cos(angle))*scale*this.height/this.width,-.16,.16);
-      this.shiftY=clamp((p.pitch-base.pitch)*scale,-.16,.16);
+    if(!this.historyTexture){
+      this.historyTexture=gl.createTexture();
+      if(!this.historyTexture)return;
+      gl.bindTexture(gl.TEXTURE_2D,this.historyTexture);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     }else{
-      this.shiftX=0;this.shiftY=0;
+      gl.bindTexture(gl.TEXTURE_2D,this.historyTexture);
     }
-    this.queued=phase<1;
-    this.draw(Math.min(.98,phase));
-    return true;
+    // The canvas is opaque, so use an RGB history texture for framebuffer copies.
+    if(width!==this.historyWidth||height!==this.historyHeight){
+      gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGB,0,0,width,height,0);
+      this.historyWidth=width;
+      this.historyHeight=height;
+    }else{
+      gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,width,height);
+    }
+    this.historyValid=true;
+  }
+  releaseHistory(){
+    if(!this.historyTexture)return;
+    this.gl.deleteTexture(this.historyTexture);
+    this.historyTexture=null;
+    this.historyValid=false;
+    this.historyWidth=0;
+    this.historyHeight=0;
   }
 }
 
@@ -769,7 +633,6 @@ class Renderer {
     this.gl=gl;
     this.multisample=Boolean(modern&&typeof gl.renderbufferStorageMultisample==="function");
     this.temporal=null;
-    this.frameBlend=null;
     const vertex=compile(gl,gl.VERTEX_SHADER,`
       attribute vec3 position;
       attribute vec3 color;
@@ -861,19 +724,17 @@ class Renderer {
     this.actorGeometry=new Geometry();
     this.gunGeometry=new Geometry();
   }
-  resize(quality,adaptiveScale,options,interpolate=false){
+  resize(quality,adaptiveScale,options){
     const canvas=this.canvas,preset=GRAPHICS[quality],gl=this.gl;
     const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
     const base=Math.min(preset.scale,preset.width/w,Math.sqrt(preset.pixelLimit/(w*h)));
     const modeId=options.aa||"off";
     let mode=AA_MODES[modeId]||AA_MODES.off;
-    const upscale=UPSCALE_MODES[options.upscaler]||(mode.upscale?2:0);
-    const outputCap=[1080,1350,1680,1920][preset.details];
-    const output=upscale?Math.max(base,Math.min(1,outputCap/w,Math.sqrt(1700000/(w*h)))):base*adaptiveScale;
     const sharpness={off:0,soft:.25,strong:.54}[options.sharpness]||0;
-    const needsPost=mode!==AA_MODES.off||upscale||sharpness||interpolate;
-    const factor=base*adaptiveScale*(upscale?UPSCALE_PROFILES[options.upscaleProfile||"quality"]:1);
-    let sceneWidth=Math.max(2,Math.round(w*factor)),sceneHeight=Math.max(2,Math.round(h*factor));
+    const needsPost=mode!==AA_MODES.off||sharpness;
+    const factor=base*adaptiveScale;
+    const screenWidth=Math.max(2,Math.round(w*factor)),screenHeight=Math.max(2,Math.round(h*factor));
+    let sceneWidth=screenWidth,sceneHeight=screenHeight;
     let usePost=false;
     if(needsPost&&!this.postUnavailable){
       try{
@@ -901,21 +762,24 @@ class Renderer {
         console.warn("Graphics post-processing unavailable",err);
       }
     }
-    const screenWidth=usePost?Math.max(2,Math.round(w*output)):sceneWidth;
-    const screenHeight=usePost?Math.max(2,Math.round(h*output)):sceneHeight;
+    if(!usePost){sceneWidth=screenWidth;sceneHeight=screenHeight;}
     if(canvas.width!==screenWidth||canvas.height!==screenHeight){
       canvas.width=screenWidth;
       canvas.height=screenHeight;
     }
-    if(usePost)gl.bindFramebuffer(gl.FRAMEBUFFER,this.post.drawTarget());
+    gl.bindFramebuffer(gl.FRAMEBUFFER,usePost?this.post.drawTarget():null);
     gl.viewport(0,0,sceneWidth,sceneHeight);
     this.aspect=sceneWidth/sceneHeight;
-    return usePost?{screenWidth,screenHeight,sceneWidth,sceneHeight,upscale,mode,modeId,sharpness}:null;
+    return usePost?{screenWidth,screenHeight,sceneWidth,sceneHeight,mode,modeId,sharpness}:null;
   }
   temporalFrame(state,output){
-    if(!output?.mode.temporal){this.temporal=null;return {x:0,y:0,weight:0};}
+    if(!output?.mode.temporal){
+      this.temporal=null;
+      this.post?.releaseHistory();
+      return {x:0,y:0,weight:0};
+    }
     const {player:p}=state;
-    const key=[output.modeId,output.upscale,output.sceneWidth,output.sceneHeight,output.screenWidth,output.screenHeight,worldFov(state),p.loadout[p.slot].id].join("/");
+    const key=[output.modeId,output.sceneWidth,output.sceneHeight,output.screenWidth,output.screenHeight,worldFov(state),p.loadout[p.slot].id].join("/");
     const previous=this.temporal;
     const motion=previous?Math.hypot(p.x-previous.x,p.z-previous.z)+
       Math.abs(Math.sin((p.yaw-previous.yaw)*.5))*4+Math.abs(p.pitch-previous.pitch)*2:1;
@@ -1136,8 +1000,7 @@ class Renderer {
       }
       if(type==="box")g.form(0,.046,0,1.06,.092,.77,STEEL,SURFACE.metal,1);
     }
-    this.temporal=null;
-    this.resetFrameGeneration();
+    this.resetTemporalHistory();
     this.staticCount=this.upload(this.staticBuffer,g,this.gl.STATIC_DRAW);
     this.buildEffects(map,tall);
   }
@@ -1380,12 +1243,9 @@ class Renderer {
     }
     this.draw(this.gunBuffer,this.weaponCount);
   }
-  resetFrameGeneration(){
-    this.frameBlend?.reset();
+  resetTemporalHistory(){
     this.temporal=null;
-  }
-  presentQueuedFrame(phase=1,state){
-    return this.frameBlend?.presentQueued(phase,state)||false;
+    if(this.post)this.post.historyValid=false;
   }
   rayReflections(state,active){
     const gl=this.gl,u=this.uniform,p=state.player;
@@ -1404,10 +1264,9 @@ class Renderer {
     gl.uniform3f(u.rayLampB,second[0],this.ceiling-.26,second[1]);
     gl.uniform3f(u.rayTint,...state.map.spec.light);
   }
-  render(state,quality,adaptiveScale=1,options=EFFECT_PRESETS[quality],frameMultiplier=1) {
+  render(state,quality,adaptiveScale=1,options=EFFECT_PRESETS[quality]) {
     const gl=this.gl,p=state.player;
-    const interpolate=frameMultiplier>1&&!this.frameBlendUnavailable;
-    const output=this.resize(quality,adaptiveScale,options,interpolate);
+    const output=this.resize(quality,adaptiveScale,options);
     const temporal=this.temporalFrame(state,output);
     gl.useProgram(this.program);
     gl.bindTexture(gl.TEXTURE_2D,this.atlas);
@@ -1437,26 +1296,6 @@ class Renderer {
     this.view([0,0,0],0,0,1.26,[.07,.065,.058],flash);
     gl.uniform1f(this.uniform.lamp,.48);
     this.drawWeapon(state,activeOptic(state));
-    const useTargets=output&&(interpolate||output.mode.temporal);
-    if(useTargets&&!this.frameBlendUnavailable){
-      try{
-        this.frameBlend??=new FrameBlend(gl);
-        if(this.frameBlend.prepare(output.screenWidth,output.screenHeight)){
-          const history=this.frameBlend.history();
-          this.post.present(output,history?temporal.weight:0,this.frameBlend.target(),history);
-          return this.frameBlend.present(state,fov,interpolate?frameMultiplier:1);
-        }
-        this.frameBlendUnavailable=true;
-      }catch(err){
-        this.frameBlendUnavailable=true;
-        console.warn("Frame interpolation targets unavailable",err);
-      }
-    }
-    if(this.frameBlend){
-      this.frameBlend.dispose();
-      this.frameBlend=null;
-    }
-    if(output)this.post.present(output,0);
-    return false;
+    if(output)this.post.present(output,temporal.weight);
   }
 }

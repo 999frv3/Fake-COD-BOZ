@@ -52,8 +52,6 @@ const EFFECT_PRESETS={
   high:{lighting:"balanced",rt:"off",sharpness:"soft",shadows:"projected",aa:"fxaa",volumetric:"low",ao:true,reflections:true},
   ultra:{lighting:"cinematic",rt:"off",sharpness:"soft",shadows:"projected",aa:"fxaa",volumetric:"high",ao:true,reflections:true}
 };
-const UPSCALE_PROFILES={quality:.77,balanced:.66,performance:.52,ultraPerformance:.40};
-const UPSCALE_MODES={off:0,fsr1:1,fsr2:2,fsr3:3,xess:4,dlss:5};
 const AA_MODES={
   off:{name:"Off"},fxaa:{name:"FXAA-style",edge:1},
   ssaa2:{name:"SSAA 2×",scale:Math.SQRT2,resolve:2},
@@ -64,8 +62,7 @@ const AA_MODES={
   msaa8:{name:"MSAA up to 8×",samples:8},
   csaa:{name:"CSAA-style · coverage approximation",samples:4,edge:2},
   eqaa:{name:"EQAA-style · edge quality approximation",samples:4,edge:3},
-  taa:{name:"TAA · temporal anti-aliasing",temporal:true},
-  taau:{name:"TAAU · temporal upscaling",temporal:true,upscale:true}
+  taa:{name:"TAA · temporal anti-aliasing",temporal:true}
 };
 const OPTICS={
   reflex:{name:"Reflex",fov:1.04},
