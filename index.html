@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#110e0c">
+<meta name="description" content="A lightweight first-person zombie survival game. Hold the floodline for fifty rounds.">
+<title>Last Signal — Zombie Survival</title>
+<link rel="stylesheet" href="style.css?v=10">
+</head>
+<body data-screen="home">
+<div class="backdrop" aria-hidden="true"></div>
+<canvas id="world" tabindex="-1" aria-label="First-person game world"></canvas>
+<div id="vignette" aria-hidden="true"></div>
+<main id="home" class="home">
+  <section class="console" aria-labelledby="game-title">
+    <div class="console-screen">
+      <div class="console-status"><span></span> SHELTER CONTROL</div>
+      <h1 id="game-title">LAST SIGNAL</h1>
+      <p class="console-subtitle">50-round solo survival</p>
+      <nav class="console-menu" aria-label="Game menu">
+        <button class="deploy" data-action="maps">Solo survival <span id="arena-count">6 arenas</span></button>
+        <button data-action="graphics">Graphics</button>
+        <button data-action="settings">Settings</button>
+        <button data-action="help">Field guide</button>
+      </nav>
+      <p id="record" class="record"></p>
+    </div>
+    <div class="console-base" aria-hidden="true"><div></div><i></i><i></i><i></i></div>
+  </section>
+  <aside class="operator" aria-label="Equipped operator skin">
+    <p class="operator-label">EQUIPPED OPERATOR</p>
+    <strong>Mara Voss</strong>
+    <p>Flood Rescue uniform</p>
+  </aside>
+</main>
+<main id="deployment" class="deployment" aria-labelledby="deployment-title" hidden>
+  <header class="deployment-bar">
+    <button class="outline" data-action="shelter">Back to shelter</button>
+    <span>LAST SIGNAL</span>
+  </header>
+  <div class="deployment-inner">
+    <div class="deployment-title">
+      <div><p>SOLO SURVIVAL</p><h1 id="deployment-title">Choose an arena</h1></div>
+      <label class="difficulty-picker">Difficulty
+        <select id="arena-difficulty"><option value="relaxed">Relaxed</option><option value="standard">Standard</option><option value="hard">Hard</option></select>
+      </label>
+    </div>
+    <div class="deployment-grid">
+      <nav class="sector-list" id="sector-list" aria-label="Arenas"></nav>
+      <section class="arena-preview" aria-labelledby="arena-name">
+        <div class="arena-art"><img id="arena-image" alt=""><span id="arena-category"></span></div>
+        <div class="arena-summary">
+          <div><h2 id="arena-name"></h2><p id="arena-detail"></p></div>
+          <div class="arena-facts"><span id="arena-terrain"></span><span id="arena-record"></span></div>
+          <button id="arena-deploy" class="primary" data-action="start">Deploy</button>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+<div id="hud" hidden>
+  <div class="hud-wave"><span>ROUND</span><strong id="round">I</strong><small id="remaining"></small></div>
+  <div class="hud-icons"><output id="fps" hidden><span id="fps-base">—</span><small id="fps-output" hidden></small><span> FPS</span></output><button id="audio-toggle" data-action="audio" aria-label="Toggle sound">♪</button><button data-action="pause" aria-label="Pause game">Ⅱ</button></div>
+  <div id="banner" class="banner"></div>
+  <div id="alert" class="alert" aria-live="polite"></div>
+  <div id="crosshair" aria-hidden="true"></div>
+  <div id="optic-mask" aria-hidden="true"><i></i></div>
+  <div id="hitmarker" aria-hidden="true">×</div>
+  <div id="prompt" class="prompt"></div>
+  <div id="box-marker" class="box-marker" hidden></div>
+  <div id="capture-bar" class="capture-bar" hidden>
+    <button id="capture-button" data-action="capture">Lock mouse</button>
+    <span id="capture-message" aria-live="polite"></span>
+    <a id="standalone-link" target="_blank" rel="noopener" hidden>Open full tab</a>
+  </div>
+  <div class="hud-life"><div class="credits"><span>⟐</span> <strong id="points">500</strong></div><div class="health-line"><span>VITALS</span><b id="hp">100</b></div><div class="health-track"><i id="health-fill"></i></div><small id="effects"></small></div>
+  <div class="hud-weapon"><small id="weapon-class"></small><strong id="weapon-name"></strong><div><b id="mag">12</b><span> / </span><b id="reserve">72</b></div><small id="inventory"></small></div>
+  <div id="touch-ui"><div id="stick"><span></span></div><div class="touch-actions"><button data-touch="use">USE</button><button data-touch="reload">R</button><button data-touch="shoot">FIRE</button><button data-touch="swap">SWAP</button><button data-touch="melee">HIT</button><button data-touch="shock">SHOCK</button><button data-touch="knife">KNIFE</button><button id="touch-aim" data-touch="aim" aria-pressed="false">AIM</button></div></div>
+</div>
+<div id="overlay" class="overlay" hidden>
+  <section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabindex="-1">
+    <button class="close" data-action="back" aria-label="Close">×</button>
+    <p class="console-status"><span></span> SHELTER CONTROL</p>
+    <h2 id="panel-title"></h2>
+    <div id="panel-content"></div>
+  </section>
+</div>
+<script src="data.js?v=9"></script>
+<script src="renderer.js?v=11"></script>
+<script src="game.js?v=11"></script>
+</body>
+</html>
