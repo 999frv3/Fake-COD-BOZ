@@ -52,6 +52,12 @@ const EFFECT_PRESETS={
   high:{lighting:"balanced",rt:"off",sharpness:"soft",shadows:"projected",aa:"fxaa",volumetric:"low",ao:true,reflections:true},
   ultra:{lighting:"cinematic",rt:"off",sharpness:"soft",shadows:"projected",aa:"fxaa",volumetric:"high",ao:true,reflections:true}
 };
+const FSR1_PRESETS={
+  off:{name:"Off",scale:1},
+  quality:{name:"Quality",scale:1/1.5},
+  balanced:{name:"Balanced",scale:1/1.7},
+  performance:{name:"Performance",scale:1/2}
+};
 const AA_MODES={
   off:{name:"Off"},fxaa:{name:"FXAA-style",edge:1},
   ssaa2:{name:"SSAA 2×",scale:Math.SQRT2,resolve:2},

@@ -388,7 +388,11 @@ function compile(gl,type,source) {
   const shader=gl.createShader(type);
   gl.shaderSource(shader,source);
   gl.compileShader(shader);
-  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){
+    const message=gl.getShaderInfoLog(shader);
+    gl.deleteShader(shader);
+    throw new Error(message);
+  }
   return shader;
 }
 
@@ -529,13 +533,21 @@ class ImagePass {
     gl.bindFramebuffer(gl.FRAMEBUFFER,ready?this.drawTarget():null);
     return ready;
   }
-  present(output,historyWeight){
-    const {screenWidth:width,screenHeight:height,mode,sharpness}=output;
+  resolve(){
     const gl=this.gl;
     if(this.samples){
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.msTarget);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.target);
       gl.blitFramebuffer(0,0,this.width,this.height,0,0,this.width,this.height,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+    }
+  }
+  present(output,historyWeight,fsr){
+    const {screenWidth:width,screenHeight:height,mode,sharpness}=output;
+    const gl=this.gl;
+    this.resolve();
+    if(fsr){
+      fsr.present(this.color,this.width,this.height);
+      return;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,width,height);
@@ -631,6 +643,7 @@ class Renderer {
     const gl=modern||canvas.getContext("webgl",contextOptions);
     if(!gl) throw new Error("WebGL is unavailable");
     this.gl=gl;
+    this.webgl2=Boolean(modern);
     this.multisample=Boolean(modern&&typeof gl.renderbufferStorageMultisample==="function");
     this.temporal=null;
     const vertex=compile(gl,gl.VERTEX_SHADER,`
@@ -724,23 +737,45 @@ class Renderer {
     this.actorGeometry=new Geometry();
     this.gunGeometry=new Geometry();
   }
+  fsrSupported(){return this.webgl2&&!this.fsrUnavailable&&!this.postUnavailable;}
+  disableFsr(error){
+    this.fsr?.release();
+    this.fsr=null;
+    this.fsrUnavailable=true;
+    console.warn("FSR 1 unavailable; using the standard renderer",error);
+  }
   resize(quality,adaptiveScale,options){
     const canvas=this.canvas,preset=GRAPHICS[quality],gl=this.gl;
     const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
     const base=Math.min(preset.scale,preset.width/w,Math.sqrt(preset.pixelLimit/(w*h)));
+    const profile=FSR1_PRESETS[options.fsrPreset]||FSR1_PRESETS.off;
+    const fsr=profile!==FSR1_PRESETS.off&&this.fsrSupported();
     const modeId=options.aa||"off";
     let mode=AA_MODES[modeId]||AA_MODES.off;
-    const sharpness={off:0,soft:.25,strong:.54}[options.sharpness]||0;
-    const needsPost=mode!==AA_MODES.off||sharpness;
-    const factor=base*adaptiveScale;
+    const sharpness=fsr?0:({off:0,soft:.25,strong:.54}[options.sharpness]||0);
+    // Spatial reconstruction replaces shader AA and sharpening. Hardware MSAA can still resolve before EASU.
+    if(fsr)mode=mode.samples?{samples:mode.samples}:AA_MODES.off;
+    const needsPost=fsr||mode!==AA_MODES.off||sharpness;
+    const factor=base*(fsr?1:adaptiveScale);
     const screenWidth=Math.max(2,Math.round(w*factor)),screenHeight=Math.max(2,Math.round(h*factor));
-    let sceneWidth=screenWidth,sceneHeight=screenHeight;
+    const inputScale=fsr?profile.scale*adaptiveScale:1;
+    let sceneWidth=Math.max(2,Math.round(screenWidth*inputScale));
+    let sceneHeight=Math.max(2,Math.round(screenHeight*inputScale));
+    if(fsr){
+      try{
+        this.fsr??=new Fsr1Pass(gl);
+        this.fsr.prepare(screenWidth,screenHeight);
+      }catch(error){
+        this.disableFsr(error);
+        return this.resize(quality,adaptiveScale,options);
+      }
+    }else this.fsr?.releaseTarget();
     let usePost=false;
     if(needsPost&&!this.postUnavailable){
       try{
         this.post??=new ImagePass(gl,this.multisample);
         const samples=this.post.availableSamples(mode.samples);
-        if(mode.samples&&!samples){
+        if(!fsr&&mode.samples&&!samples){
           const fallback=mode.samples>2?AA_MODES.ssaa4:AA_MODES.ssaa2;
           mode={...fallback,edge:mode.edge};
         }
@@ -749,7 +784,8 @@ class Renderer {
         sceneWidth=Math.max(2,Math.round(sceneWidth*multiplier));
         sceneHeight=Math.max(2,Math.round(sceneHeight*multiplier));
         usePost=this.post.begin(sceneWidth,sceneHeight,samples);
-        if(!usePost&&samples){
+        if(!usePost&&samples&&fsr)usePost=this.post.begin(sceneWidth,sceneHeight);
+        if(!usePost&&samples&&!fsr){
           mode={...AA_MODES.ssaa2,edge:mode.edge};
           const fallbackScale=Math.min(Math.SQRT2,Math.sqrt(3300000/(sceneWidth*sceneHeight)),2300/Math.max(sceneWidth,sceneHeight));
           sceneWidth=Math.max(2,Math.round(sceneWidth*fallbackScale));
@@ -762,6 +798,10 @@ class Renderer {
         console.warn("Graphics post-processing unavailable",err);
       }
     }
+    if(fsr&&!usePost){
+      this.disableFsr(new Error("FSR 1 input framebuffer is unavailable"));
+      return this.resize(quality,adaptiveScale,options);
+    }
     if(!usePost){sceneWidth=screenWidth;sceneHeight=screenHeight;}
     if(canvas.width!==screenWidth||canvas.height!==screenHeight){
       canvas.width=screenWidth;
@@ -770,7 +810,7 @@ class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER,usePost?this.post.drawTarget():null);
     gl.viewport(0,0,sceneWidth,sceneHeight);
     this.aspect=sceneWidth/sceneHeight;
-    return usePost?{screenWidth,screenHeight,sceneWidth,sceneHeight,mode,modeId,sharpness}:null;
+    return usePost?{screenWidth,screenHeight,sceneWidth,sceneHeight,mode,modeId,sharpness,fsr}:null;
   }
   temporalFrame(state,output){
     if(!output?.mode.temporal){
@@ -1296,6 +1336,6 @@ class Renderer {
     this.view([0,0,0],0,0,1.26,[.07,.065,.058],flash);
     gl.uniform1f(this.uniform.lamp,.48);
     this.drawWeapon(state,activeOptic(state));
-    if(output)this.post.present(output,temporal.weight);
+    if(output)this.post.present(output,temporal.weight,output.fsr?this.fsr:null);
   }
 }

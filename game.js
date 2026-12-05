@@ -13,7 +13,7 @@ function roundLabel(value){
 }
 const number = n => n.toLocaleString();
 const stageText = {prep:"Prepare",fight:"Incoming",break:"Sector clear"};
-const defaults={quality:"low",difficulty:"standard",sensitivity:1,volume:.55,vsync:true,fpsLimit:60,adaptive:true,showFps:false,...EFFECT_PRESETS.low};
+const defaults={quality:"low",difficulty:"standard",sensitivity:1,volume:.55,vsync:true,fpsLimit:60,adaptive:true,showFps:false,fsrPreset:"off",...EFFECT_PRESETS.low};
 const FPS_LIMITS=[30,45,60,90,120,144,240,0];
 const controls = {
   forward:["Move forward","KeyW"], back:["Move backward","KeyS"], left:["Strafe left","KeyA"], right:["Strafe right","KeyD"],
@@ -64,6 +64,7 @@ const selectValues={
   lighting:["soft","balanced","cinematic"],rt:["off","low","high"],sharpness:["off","soft","strong"],
   shadows:["off","contact","projected"],aa:Object.keys(AA_MODES),volumetric:["off","low","high"]
 };
+if(!Object.hasOwn(FSR1_PRESETS,settings.fsrPreset))settings.fsrPreset=defaults.fsrPreset;
 for(const [id,values] of Object.entries(selectValues))if(!values.includes(settings[id]))settings[id]=EFFECT_PRESETS[settings.quality][id];
 if(savedKeys.some(id=>settings[id]!==storedSettings[id]||!Object.hasOwn(defaults,id))){
   saveLocal("last-signal-settings",settings);
@@ -930,7 +931,22 @@ function fillSettings(){
     else field.value=settings[name];
   }
 }
+let fsrWebgl2;
 function qualityNote(){
+  if(!renderer&&fsrWebgl2===undefined){
+    const probe=document.createElement("canvas").getContext("webgl2");
+    fsrWebgl2=Boolean(probe);
+    probe?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+  const supported=renderer?renderer.fsrSupported():fsrWebgl2;
+  const usingFsr=supported&&settings.fsrPreset!=="off";
+  $("fsrPreset").disabled=!supported;
+  if(!supported)$("fsrPreset").value="off";
+  $("sharpness").disabled=usingFsr;
+  $("fsr-note").textContent=!supported?
+    "FSR 1 is unavailable in this graphics context. The game uses its standard renderer.":
+    "AMD FSR 1 renders at a lower resolution, then reconstructs and sharpens the image. With FSR 1 on, hardware MSAA can still apply. Other anti-aliasing and edge sharpening settings take effect when FSR 1 is off.";
+
   $("quality-note").textContent=qualityCopy[settings.quality]+" · changing the preset resets its lighting and AA options";
   $("aa-note").textContent=
     "MSAA uses hardware samples where supported and supersampling on fallback. CSAA-style and EQAA-style combine sampling with edge filters. TAA reduces history during motion.";
@@ -1012,7 +1028,9 @@ function showMenu(type){
       select("Anti-aliasing","aa",Object.fromEntries(Object.entries(AA_MODES).map(([id,mode])=>[id,mode.name])))+
       '<p id="aa-note" class="setting-note"></p>'+
       checkbox("Adaptive resolution","adaptive")+
-      '</details>'+
+      '<h3 class="settings-heading">Upscaling</h3>'+
+      select("AMD FSR 1","fsrPreset",Object.fromEntries(Object.entries(FSR1_PRESETS).map(([id,preset])=>[id,preset.name])))+
+      '<p id="fsr-note" class="setting-note"></p></details>'+
       buttons(outline("settings","Back to settings"),game&&!game.ended?primary("resume","Resume"):primary("back","Done"));
     fillSettings();
     qualityNote();
@@ -1154,14 +1172,14 @@ $("panel-content").addEventListener("input",e=>{
     Object.assign(settings,EFFECT_PRESETS[value]);
     fillSettings();
   }
-  if(menu==="graphics")qualityNote();
-  if(["quality","shadows","aa","volumetric","ao","reflections","lighting","rt","sharpness"].includes(id)&&game&&!game.ended){
+  if(["quality","shadows","aa","volumetric","ao","reflections","lighting","rt","sharpness","fsrPreset"].includes(id)&&game&&!game.ended){
     if(["quality","ao","lighting","rt"].includes(id))renderer.build(game.map,settings.quality,settings);
     renderer.render(game,settings.quality,1,settings);
   }
+  if(menu==="graphics")qualityNote();
   logEvent("setting changed",{setting:id});
   saveLocal("last-signal-settings",settings);
-  if(["quality","adaptive","fpsLimit","vsync","aa"].includes(id)){
+  if(["quality","adaptive","fpsLimit","vsync","aa","fsrPreset"].includes(id)){
     resetFramePacing(true);
     queueFrame();
   }
@@ -1299,6 +1317,7 @@ canvas.addEventListener("webglcontextrestored",()=>{
   renderer=new Renderer(canvas);
   logEvent("graphics context restored");
   if(game){renderer.build(game.map,settings.quality,settings);renderer.render(game,settings.quality,1,settings);}
+  if(menu==="graphics")qualityNote();
 });
 
 const stick=$("stick");
