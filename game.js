@@ -1321,10 +1321,22 @@ window.addEventListener("blur",()=>{
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&gameplay())pause();});
 canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();logEvent("graphics context lost");saveSession();if(gameplay())pause();});
 canvas.addEventListener("webglcontextrestored",()=>{
-  renderer=new Renderer(canvas);
-  logEvent("graphics context restored");
-  if(game){renderer.build(game.map,settings.quality,settings);renderer.render(game,settings.quality,1,settings);}
-  if(menu==="graphics")qualityNote();
+  try{
+    renderer=new Renderer(canvas);
+    if(game){
+      renderer.build(game.map,settings.quality,settings);
+      renderer.render(game,settings.quality,1,settings);
+    }
+    logEvent("graphics context restored");
+    if(menu==="graphics")qualityNote();
+  }catch(error){
+    renderer=undefined;
+    stopFrame();
+    logEvent("graphics recovery failed",{message:String(error.message||error)});
+    endSession("graphics recovery failed");
+    if(game)game.ended=true;
+    showMenu("unsupported");
+  }
 });
 
 const stick=$("stick");

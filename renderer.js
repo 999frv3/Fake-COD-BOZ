@@ -768,23 +768,25 @@ function addFloor(g,x,z,kind,spec,seed){
 function addArenaHorizon(g,spec){
   if(!spec.horizon)return;
   const [low,high]=spec.horizon;
+  const bottom=-16,top=30;
   const vertices=[[-26,-26],[-26,49],[49,49],[49,-26]];
   for(let face=0;face<4;face++){
     const [ax,az]=vertices[face],[bx,bz]=vertices[(face+1)%4];
-    g.vertex([ax,-5,az],low,SURFACE.sky,0);
-    g.vertex([bx,-5,bz],low,SURFACE.sky,0);
-    g.vertex([bx,30,bz],high,SURFACE.sky,0);
-    g.vertex([bx,30,bz],high,SURFACE.sky,0);
-    g.vertex([ax,30,az],high,SURFACE.sky,0);
-    g.vertex([ax,-5,az],low,SURFACE.sky,0);
+    g.vertex([ax,bottom,az],low,SURFACE.sky,0);
+    g.vertex([bx,bottom,bz],low,SURFACE.sky,0);
+    g.vertex([bx,top,bz],high,SURFACE.sky,0);
+    g.vertex([bx,top,bz],high,SURFACE.sky,0);
+    g.vertex([ax,top,az],high,SURFACE.sky,0);
+    g.vertex([ax,bottom,az],low,SURFACE.sky,0);
   }
-  g.face([-26,30,-26],[-26,30,49],[49,30,49],[49,30,-26],high,SURFACE.sky);
+  g.face([-26,top,-26],[-26,top,49],[49,top,49],[49,top,-26],high,SURFACE.sky);
+  g.face([-26,bottom,-26],[-26,bottom,49],[49,bottom,49],[49,bottom,-26],low,SURFACE.sky);
   const marsh=spec.style==="marsh";
   const lunar=spec.style==="lunar";
   const ground=marsh?[.16,.31,.22]:lunar?[.37,.38,.41]:[.23,.23,.21];
   const sea=marsh||spec.style==="dock"||spec.style==="relay";
   const base=sea?-.60:-1.48;
-  g.face([-24,base,-24],[47,base,-24],[47,base,47],[-24,base,47],ground,sea?SURFACE.water:SURFACE.concrete);
+  g.face([-26,base,-26],[49,base,-26],[49,base,49],[-26,base,49],ground,sea?SURFACE.water:SURFACE.concrete);
   for(let i=0;i<16;i++){
     const [ax,az]=vertices[i%4],[bx,bz]=vertices[(i%4+1)%4];
     const u=.14+(i>>2)*.23;
@@ -860,7 +862,8 @@ class Renderer {
       void main(){
         vec3 diff=position-camera;
         vec3 rel=vec3(dot(diff,right),dot(diff,up),dot(diff,forward));
-        gl_Position=vec4(rel.xy*zoom+rel.z*jitter,rel.z*1.002-.085,rel.z);
+        // Keep the whole outdoor enclosure within the ~113 unit far clip.
+        gl_Position=vec4(rel.xy*zoom+rel.z*jitter,rel.z*1.00075-.085,rel.z);
         shade=color;mat=material;viewPosition=rel;uv=texCoord;worldPoint=position;
       }`);
     const fragment=compile(gl,gl.FRAGMENT_SHADER,`
