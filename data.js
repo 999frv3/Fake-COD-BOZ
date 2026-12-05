@@ -98,64 +98,68 @@ function worldFov(state){
 const OPERATOR = {coat:[.29,.33,.25], glove:[.13,.15,.13], trim:[.61,.30,.15]};
 const MAPS = [
   {
-    id:"terminal", name:"Floodline Terminal", category:"Pump station", terrain:"3 sectors · Balanced sightlines",
-    detail:"A rusting pump hall with two routes into the filter galleries.",
+    id:"terminal", name:"Floodline Terminal", category:"Pump station", terrain:"3 sectors · Flood channels",
+    detail:"Follow the pipes across a tall spillway hall, past falling water and into the grated filter galleries.",
     stone:[.43,.38,.33], floor:[.34,.31,.28], fog:[.095,.075,.068], light:[1,.74,.54], style:"pump", stripe:[.56,.31,.15],
+    equipment:[[2.7,5.8,.48],[2.7,7.0,.48]],
     start:[5.5,5.1,0], boxStart:[5.68,7.60], recovery:[4.07,4.42], traps:[[10.8,6.75],[13.45,12.84]],
     rooms:[[2,3,8,10],[10,3,19,10],[3,12,17,18]],
+    voids:[[4,8,6,9]],
     zones:[[10,3,19,10,"grate"],[3,12,17,18,"concrete"],[6,14,15,17,"shallows"]],
     horizon:[[.27,.39,.41],[.09,.20,.24]],
-    links:[[9,6,0,850],[5,11,1,950],[14,11,1,1000]],
+    links:[[9,6,0,850],[7,11,1,950],[14,11,1,1000]],
     windows:[[6,11,6,10],[1,6,2,6],[7,2,7,3],[20,5,19,5],[14,2,14,3],[19,11,19,10],[2,15,3,15],[11,19,11,18],[18,15,17,15]],
     stations:[[11.4,4.0,"box"],[13.3,16.6,"box"],[6.4,13.2,"box"],[18.05,8.35,"power"],[15.4,8.4,"perk","guard"],[4.15,14.0,"perk","boots"],[11.5,17.4,"perk","hands"],[16.0,16.0,"upgrade"]],
-    pillars:[[3.6,4.5],[7.45,8.85],[12.65,5.6],[16.6,6.4],[5.1,16.6],[11.5,14.5]],
-    crates:[[3.25,8.8],[7.4,8.9],[11.2,8.6],[17.2,3.6],[7.4,15.3],[14.6,15.6]],
-    lamps:[[5.4,4.5],[5.5,8.75],[11.0,6.3],[15.2,4.2],[18.3,8.7],[5.5,13.1],[9.5,16.0],[15.5,14.8]]
+    pillars:[[3.6,4.5],[12.65,5.6],[16.6,6.4],[5.1,16.6],[11.5,14.5]],
+    crates:[[3.25,8.8],[11.2,8.6],[17.2,3.6],[7.4,15.3],[14.6,15.6]],
+    lamps:[[5.4,4.5],[7.9,9.6],[11.0,6.3],[15.2,4.2],[18.3,8.7],[5.5,13.1],[9.5,16.0],[15.5,14.8]]
   },
   {
-    id:"vault", name:"Ember Vault", category:"Foundry", terrain:"4 sectors · Tight corridors",
-    detail:"An enclosed casting plant with a central hall and close-quarters side rooms.",
+    id:"vault", name:"Ember Vault", category:"Foundry", terrain:"4 sectors · Furnace and casting lanes",
+    detail:"Start on the casting floor beneath the hoist. Circle the glowing slag trench and unlock the side workshops.",
     stone:[.45,.34,.30], floor:[.31,.25,.25], fog:[.11,.065,.058], light:[1,.62,.40], style:"foundry", stripe:[.53,.23,.16],
-    start:[10.5,4.75,0], boxStart:[10.6,6.85], recovery:[8.73,4.40], traps:[[10.45,10.72],[16.05,6.7]],
+    start:[10.45,12.7,.08], boxStart:[8.55,14.0], recovery:[8.5,11.35], traps:[[10.45,10.72],[16.05,6.7]],
     rooms:[[8,2,13,8],[3,4,6,12],[15,4,19,12],[7,10,14,19]],
-    zones:[[8,2,13,8,"deck"],[7,10,14,19,"grate"]],
+    zones:[[8,2,13,8,"deck"],[7,10,14,19,"concrete"],[12,14,14,17,"grate"]],
+    voids:[[10,16,11,17]],
     links:[[7,6,0,700],[14,6,0,950],[11,9,1,1000],[6,14,0,1000],[15,14,0,1000]],
     cuts:[[5,12,5,14],[5,14,6,14],[16,12,16,14],[15,14,16,14]],
     windows:[[9,1,9,2],[13,9,13,8],[2,8,3,8],[4,13,4,12],[20,8,19,8],[18,13,18,12],[11,20,11,19],[7,20,7,19],[15,18,14,18]],
-    stations:[[4.4,5.35,"box"],[16.3,8.7,"box"],[8.8,14.3,"box"],[18.2,5.6,"power"],[4.6,10.4,"perk","guard"],[16.5,10.6,"perk","hands"],[12.2,13.8,"perk","boots"],[12.2,17.8,"upgrade"]],
-    pillars:[[9.2,6.9],[12.25,7.4],[5.3,8.5],[17.1,7.6],[9.3,11.2],[12.9,15.5],[10.0,16.3]],
+    stations:[[4.4,5.35,"box"],[16.3,8.7,"box"],[10.45,6.7,"box"],[18.2,5.6,"power"],[4.6,10.4,"perk","guard"],[16.5,10.6,"perk","hands"],[12.2,13.8,"perk","boots"],[12.2,17.8,"upgrade"]],
+    pillars:[[9.2,6.9],[12.25,7.4],[5.3,8.5],[17.1,7.6],[9.3,11.2],[12.9,15.5],[8.6,16.65]],
     crates:[[12.6,3.3],[4.7,7.1],[17.2,5.4],[18.0,11.4],[8.25,11.8],[11.0,18.4]],
     lamps:[[10.6,4.4],[10.6,7.4],[4.1,6.0],[5.3,11.3],[16.5,6.0],[18.2,10.0],[10.4,12.0],[9.0,17.7],[13.3,17.0]]
   },
   {
-    id:"relay", name:"Saltglass Relay", category:"Coastal transmitter", terrain:"3 sectors · Long lanes",
-    detail:"A cold relay bunker with a long concourse and a broad generator room.",
+    id:"relay", name:"Saltglass Relay", category:"Coastal transmitter", terrain:"3 sectors · Cliffside terrace",
+    detail:"Deploy on the exposed coastal terrace, with the ocean below and a cyan-lit observation deck above.",
     stone:[.35,.42,.43], floor:[.27,.32,.34], fog:[.055,.088,.092], light:[.59,.86,1], style:"relay", stripe:[.25,.52,.51],
-    start:[5.5,5.1,0], boxStart:[5.65,7.9], recovery:[3.95,4.75], traps:[[5.6,11.78],[15.65,15.83]],
+    start:[5.9,12.0,Math.PI*.46], boxStart:[8.4,12.45], recovery:[4.35,12.0], traps:[[5.6,11.78],[15.65,15.83]],
     rooms:[[2,3,9,9],[3,11,17,13],[11,15,20,19]],
-    zones:[[2,3,9,9,"deck"],[3,11,17,13,"gravel"],[11,15,20,19,"deck"]],
+    zones:[[2,3,9,9,"deck"],[3,11,17,13,"coastwalk"],[11,15,20,19,"deck"]],
     horizon:[[.35,.50,.54],[.11,.24,.30]],
     links:[[5,10,1,750],[15,14,1,1150],[10,7,0,1200],[12,10,1,900]],
     cuts:[[11,7,12,9]],
     windows:[[5,2,5,3],[1,7,2,7],[9,10,9,9],[2,12,3,12],[9,14,9,13],[18,12,17,12],[13,20,13,19],[21,18,20,18],[18,14,18,15]],
-    stations:[[8.4,12.45,"box"],[13.4,16.5,"box"],[11.65,8.25,"box"],[17.2,17.9,"power"],[12.05,12.3,"perk","hands"],[12.05,18.15,"perk","guard"],[19.45,15.95,"perk","boots"],[19.5,18.65,"upgrade"]],
-    pillars:[[3.4,4.1],[8.0,6.8],[4.7,8.5],[7.3,12.8],[13.55,12.45],[13.0,16.0],[16.7,16.25]],
+    stations:[[5.65,7.9,"box"],[13.4,16.5,"box"],[11.65,8.25,"box"],[17.2,17.9,"power"],[12.05,12.3,"perk","hands"],[12.05,18.15,"perk","guard"],[19.45,15.95,"perk","boots"],[19.5,18.65,"upgrade"]],
+    pillars:[[3.4,4.1],[8.0,6.8],[4.7,8.5],[13.55,12.45],[13.0,16.0],[16.7,16.25]],
     crates:[[3.3,8.2],[8.0,8.15],[5.75,12.9],[11.3,11.55],[15.7,18.6],[18.8,15.65]],
     lamps:[[5.7,4.7],[5.5,7.5],[6.1,12.1],[11.95,9.0],[11.6,12.0],[16.25,12.0],[13.25,17.0],[18.35,17.25]]
   },
   {
-    id:"drydock", name:"Drydock Nine", category:"Ship repair dock", terrain:"4 sectors · Open maintenance bays",
-    detail:"Cross a wide service bay to reach the shipyard's pump controls.",
+    id:"drydock", name:"Drydock Nine", category:"Ship repair dock", terrain:"4 sectors · Ship cradle and repair bays",
+    detail:"Fight beside an unfinished ship hull under the gantry crane, then cross the grated repair bay to reach the pumps.",
     stone:[.47,.48,.40], floor:[.36,.37,.31], fog:[.080,.096,.078], light:[.78,1,.84], style:"dock", stripe:[.65,.47,.16],
-    start:[5.4,6.1,0], boxStart:[5.4,8.55], recovery:[3.52,5.1], traps:[[9.75,7.87],[18.6,14.1]],
+    start:[11.6,8.45,Math.PI*.72], boxStart:[14.55,7.6], recovery:[10.1,9.2], traps:[[9.75,7.87],[18.6,14.1]],
     rooms:[[2,4,7,10],[9,3,19,10],[3,12,16,17],[18,12,21,19]],
-    zones:[[2,4,7,10,"deck"],[9,3,19,10,"gravel"],[3,12,16,17,"grate"],[18,12,21,19,"deck"]],
+    zones:[[2,4,7,10,"deck"],[9,3,19,10,"deck"],[3,12,16,17,"grate"],[18,12,21,19,"deck"]],
+    voids:[[10,3,18,4]],
     horizon:[[.39,.49,.52],[.15,.24,.30]],
     links:[[8,7,0,800],[5,11,1,950],[15,11,1,950],[17,15,0,1100],[19,11,1,1100]],
-    windows:[[2,3,2,4],[1,8,2,8],[7,11,7,10],[12,2,12,3],[20,7,19,7],[10,11,10,10],[2,15,3,15],[10,18,10,17],[22,15,21,15],[20,20,20,19]],
-    stations:[[10.4,4.1,"box"],[12.5,16.15,"box"],[19.2,13.25,"box"],[20.3,17.15,"power"],[17.85,4.2,"perk","hands"],[4.1,15.75,"perk","guard"],[18.7,18.2,"perk","boots"],[20.5,18.75,"upgrade"]],
-    pillars:[[3.65,6.2],[6.9,8.55],[12.4,6.4],[16.4,6.65],[7.8,13.85],[13.1,15.45],[19.8,16.15]],
-    crates:[[3.25,9.9],[9.6,8.4],[14.55,6.15],[17.6,8.85],[6.25,16.3],[18.5,15.5]],
+    windows:[[2,3,2,4],[1,8,2,8],[7,11,7,10],[16,11,16,10],[20,7,19,7],[10,11,10,10],[2,15,3,15],[10,18,10,17],[22,15,21,15],[20,20,20,19]],
+    stations:[[5.4,8.55,"box"],[12.5,16.15,"box"],[19.2,13.25,"box"],[20.3,17.15,"power"],[18.8,6.25,"perk","hands"],[4.1,15.75,"perk","guard"],[18.7,18.2,"perk","boots"],[20.5,18.75,"upgrade"]],
+    pillars:[[3.65,6.2],[6.9,8.55],[12.4,6.4],[7.8,13.85],[13.1,15.45],[19.8,16.15]],
+    crates:[[3.25,9.9],[9.6,8.4],[14.55,5.8],[17.6,8.85],[6.25,16.3],[18.5,15.5]],
     lamps:[[5.4,5.2],[5.5,8.65],[10.4,6.7],[14.7,6.75],[18.05,8.2],[6.5,13.85],[12.4,15.45],[19.5,13.7],[20.4,18.2]]
   },
   {
@@ -290,6 +294,7 @@ const TERRAIN={
   gravel:{outdoor:true},
   pavers:{outdoor:true},
   boardwalk:{outdoor:true},
+  coastwalk:{outdoor:true},
   shallows:{outdoor:true,speed:.64}
 };
 
@@ -339,7 +344,7 @@ function buildMap(spec) {
     const axis=dx?0:1;
     return {type:"window",x:inX+.5+dx*.48,z:inZ+.5+dz*.48,innerX:inX+.5-dx*.19,innerZ:inZ+.5-dz*.19,cellX:inX,cellZ:inZ,wallX:x,wallZ:z,axis,boards:3};
   });
-  const obstacles=spec.pillars.map(([x,z])=>({x,z,r:.29})).concat(spec.crates.map(([x,z])=>({x,z,r:.37})));
+  const obstacles=spec.pillars.map(([x,z])=>({x,z,r:.29})).concat(spec.crates.map(([x,z])=>({x,z,r:.37})),(spec.equipment||[]).map(([x,z,r])=>({x,z,r})));
   const devices=[
     [...spec.boxStart,"box"],
     [...spec.recovery,"perk","recovery"],

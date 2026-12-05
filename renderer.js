@@ -674,6 +674,94 @@ class ImagePass {
 
 function addArenaStructure(g,spec,tall){
   switch(spec.style){
+    case "pump": {
+      const copper=[.68,.28,.13],iron=[.29,.33,.32];
+      for(const [x,z] of spec.equipment){
+        g.form(x,.33,z,1.15,.68,1.16,iron,SURFACE.metal,1);
+        g.pipe(x,2.78,z,.38,5.1,copper,1,SURFACE.paint,14,true);
+        for(const y of [.71,1.95,3.39,4.7])g.pipe(x,y,z,.43,.13,mul(copper,.77),1,SURFACE.metal,12);
+        g.pipe(x+.48,.74,z,.28,1.02,iron,0,SURFACE.metal,12,true);
+        g.pipe(x+.97,.74,z,.20,.09,[.35,.68,.63],0,SURFACE.light,10,true);
+        g.pipe(x+.63,5.23,z,.37,1.32,copper,0,SURFACE.paint,12,true);
+      }
+      for(const x of [4.42,5.50,6.58]){
+        g.form(x,1.26,9.92,1.02,2.8,.23,[.31,.37,.36],SURFACE.concrete,1);
+        g.face([x-.44,-.76,9.74],[x+.44,-.76,9.74],[x+.44,2.67,9.80],[x-.44,2.67,9.80],[.45,.69,.72],SURFACE.water);
+        g.box(x,2.7,9.82,.99,.17,.36,iron,SURFACE.metal);
+      }
+      for(const x of [4.16,5.5,6.84])g.box(x,3.02,9.88,.065,.57,.08,iron,SURFACE.metal);
+      g.box(5.50,3.27,9.88,2.76,.063,.065,[.87,.60,.19],SURFACE.paint);
+      break;
+    }
+    case "foundry": {
+      g.transform(9.75,0,19.76,Math.PI);
+      drawLandmark(g,"furnace",spec,tall,1);
+      g.pipe(0,1.18,.198,.44,.052,[.98,.41,.10],2,SURFACE.light,14,true);
+      g.pipe(-.06,1.15,.231,.29,.028,[1,.68,.25],2,SURFACE.light,12,true);
+      g.transform(0,0,0);
+      g.box(10.5,4.54,15.1,7.1,.39,.40,[.62,.36,.18],SURFACE.paint);
+      for(const x of [10.38,10.62]){
+        g.pipe(x,3.5,15.1,.03,1.68,STEEL,1,SURFACE.metal,6);
+        for(const y of [2.8,3.1,3.4,3.7,4.0])g.pipe(x,y,15.1,.06,.055,[.49,.46,.40],1,SURFACE.metal,6);
+      }
+      g.form(10.5,2.30,15.1,.83,.78,.77,[.44,.36,.27],SURFACE.concrete,.77);
+      g.pipe(10.5,2.69,15.1,.44,.11,[.34,.34,.32],1,SURFACE.metal,12,true);
+      for(const x of [9.40,11.76]){
+        g.box(x,.012,16.9,.071,.019,4.5,[.60,.39,.21],SURFACE.metal);
+      }
+      break;
+    }
+    case "relay": {
+      const facade=[.37,.46,.49];
+      for(const [start,end] of [[9.1,11.82],[13.04,17.84]]){
+        const width=end-start,x=(start+end)*.5;
+        g.box(x,.86,10.5,width,1.72,.29,facade,SURFACE.concrete);
+        g.box(x,2.57,10.48,width+.17,.35,1.20,facade,SURFACE.concrete);
+        g.box(x,4.45,10.48,width+.22,.28,1.29,facade,SURFACE.concrete);
+        for(let lx=start+.25;lx<end;lx+=.90){
+          g.box(lx,3.48,10.70,.65,1.30,.07,[.14,.52,.59],SURFACE.light);
+          g.box(lx-.365,3.48,10.79,.07,1.51,.14,STEEL,SURFACE.metal);
+          g.box(lx,3.47,10.79,.68,.041,.12,[.27,.40,.43],SURFACE.metal);
+        }
+        g.box(x,2.34,10.98,width,.067,.15,[.39,.94,.99],SURFACE.light);
+      }
+      for(const dx of [-.72,.72])for(const dz of [-.65,.65]){
+        g.limb([11+dx,-.52,21.3+dz],[11+dx*.30,7.8,21.3+dz*.30],.072,.77,STEEL,SURFACE.metal,7);
+      }
+      for(const y of [1.2,2.9,4.65,6.4]){
+        const extent=1.55-y*.14;
+        g.box(11,y,21.3,extent,.105,extent,[.32,.36,.38],SURFACE.metal);
+      }
+      g.pipe(11,8.1,21.3,.087,1.8,STEEL,1,SURFACE.metal,7);
+      g.box(11,8.94,21.3,.15,.21,.15,[.92,.30,.23],SURFACE.light);
+      break;
+    }
+    case "dock": {
+      const ox=15.33,oz=4.08;
+      g.form(ox,.15,oz,7.03,1.36,1.68,[.43,.21,.16],SURFACE.paint,1.13);
+      g.form(ox,1.47,oz,7.13,1.38,2.03,[.27,.34,.35],SURFACE.metal,1.03);
+      g.form(ox,2.21,oz,7.18,.16,2.09,[.55,.53,.42],SURFACE.metal,1);
+      for(const side of [-1,1]){
+        g.face([10.77,-.49,oz],[11.8,-.49,oz+side*.84],[11.8,.83,oz+side*.90],[10.12,.83,oz],[.43,.21,.16],SURFACE.paint);
+        g.face([10.12,.83,oz],[11.8,.83,oz+side*.90],[11.8,2.23,oz+side*1.02],[9.93,2.23,oz],[.32,.41,.41],SURFACE.metal);
+      }
+      const tip=[9.93,2.23,oz],port=[11.8,2.23,oz-1.02],starboard=[11.8,2.23,oz+1.02];
+      g.face(tip,port,starboard,starboard,[.55,.53,.42],SURFACE.metal);
+      for(const x of [11.3,13.2,15.1,17.0]){
+        g.pipe(x,1.81,5.14,.141,.08,[.42,.48,.43],2,SURFACE.metal,10,true);
+        g.pipe(x,1.81,5.19,.085,.033,[.065,.12,.14],2,SURFACE.light,10,true);
+      }
+      for(const x of [10.85,18.4]){
+        g.form(x,2.71,4.56,.26,.96,.24,[.82,.58,.22],SURFACE.paint,1);
+      }
+      g.box(14.63,3.15,4.56,7.8,.079,.09,[.87,.65,.25],SURFACE.paint);
+      g.box(14.5,4.80,7.85,10.7,.45,.39,[.74,.48,.16],SURFACE.paint);
+      g.box(14.5,5.08,7.85,10.7,.095,.60,STEEL,SURFACE.metal);
+      g.pipe(16.3,4.11,7.85,.045,1.04,STEEL,1,SURFACE.metal,6);
+      g.pipe(16.3,3.55,7.85,.19,.11,RUST,2,SURFACE.metal,10,true);
+      for(const z of [6.42,9.28])g.box(14.4,.016,z,10.3,.026,.058,[.82,.64,.24],SURFACE.paint);
+      break;
+    }
     case "lunar":
       for(const z of [3.65,5.35,6.95]){
         g.pipe(10.3,.62,z,.05,2.0,[.51,.57,.68],1,SURFACE.metal,8);
@@ -731,6 +819,7 @@ const FLOOR_FINISH={
   wood:[SURFACE.wood,[.56,.36,.19]],
   boardwalk:[SURFACE.wood,[.58,.41,.24]],
   pavers:[SURFACE.concrete,[.54,.62,.52]],
+  coastwalk:[SURFACE.concrete,[.40,.46,.48]],
   lunarDust:[SURFACE.concrete,[.66,.67,.70]],
   gravel:[SURFACE.concrete,[.53,.44,.33]],
   shallows:[SURFACE.water,[.16,.29,.20]]
@@ -887,7 +976,7 @@ class Renderer {
           return;
         }
         if(tile==9.0){
-          vec2 p=worldPoint.xz;
+          vec2 p=worldPoint.xz+vec2(0.0,worldPoint.y);
           float a=sin(p.x*12.0+p.y*4.2-waterTime*2.1);
           float b=sin(p.y*16.0-p.x*3.4+waterTime*1.4);
           float ripple=a*.5+b*.5;
@@ -1069,14 +1158,14 @@ class Renderer {
     const g=new Geometry();
     const detail=this.detail=GRAPHICS[quality].details;
     const style=spec.style;
-    const tall=style==="works"?5.35:style==="ward"?4.40:style==="dock"?3.72:style==="foundry"?3.44:style==="redoubt"?2.74:3.12;
+    const tall=style==="pump"?5.9:style==="works"?5.35:style==="ward"?4.40:style==="dock"?6.25:style==="foundry"?5.3:style==="redoubt"?2.74:3.12;
     const tileWall=style==="lab"||style==="rail"||style==="ward";
     const features=spec.landmarks||LANDMARKS[style];
     addArenaHorizon(g,spec);
     for(const index of map.voids){
-      const x=index%size,z=Math.floor(index/size),depth=style==="works"?-1.06:-.54;
-      const color=style==="works"?[.23,.36,.28]:style==="ward"?[.25,.41,.21]:[.33,.31,.24];
-      g.face([x,depth,z],[x+1,depth,z],[x+1,depth,z+1],[x,depth,z+1],color,style==="works"?SURFACE.water:SURFACE.concrete);
+      const x=index%size,z=Math.floor(index/size),depth=style==="works"||style==="foundry"||style==="dock"||style==="pump"?-1.06:-.54;
+      const color=style==="foundry"?[1,.35,.055]:style==="works"||style==="pump"?[.20,.38,.37]:style==="ward"?[.25,.41,.21]:[.33,.31,.24];
+      g.face([x,depth,z],[x+1,depth,z],[x+1,depth,z+1],[x,depth,z+1],color,style==="foundry"?SURFACE.light:style==="works"||style==="pump"?SURFACE.water:SURFACE.concrete);
       if(style==="ward")g.form(x+.53,-.14,z+.45,.68,.79,.72,[.34,.47,.19],SURFACE.wood,.45);
     }
     addArenaStructure(g,spec,tall);
@@ -1135,10 +1224,10 @@ class Renderer {
         const finish=tileWall?SURFACE.tile:SURFACE.concrete;
         const pit=map.voids.has(nz*size+nx);
         if(pit){
-          plane(0,1,style==="works"?-1.06:-.54,0,mul(stone,.56),SURFACE.concrete);
+          plane(0,1,style==="ward"||style==="redoubt"?-.54:-1.06,0,mul(stone,.56),SURFACE.concrete);
         }
         if(outdoor||pit){
-          const railing=terrain==="boardwalk"||terrain==="shallows"||pit;
+          const railing=terrain==="boardwalk"||terrain==="coastwalk"||terrain==="shallows"||pit;
           const material=style==="marsh"?SURFACE.wood:SURFACE.metal;
           const bottom=opening?.46:.24;
           plane(0,1,0,bottom,mul(stone,.9),SURFACE.concrete);
