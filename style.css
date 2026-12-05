@@ -212,3 +212,6 @@ body[data-screen="arenas"] .backdrop{
   .sector-list{--arena-columns:2}
   .deployment-title{font-size:2.35rem}
 }
+
+#damage-direction{position:absolute;top:50%;left:50%;width:32vmin;height:32vmin;translate:-50% -50%;opacity:0;pointer-events:none}
+#damage-direction::before{content:"";position:absolute;top:0;left:50%;translate:-50% 0;width:30px;height:11px;background:#fc6245;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)}

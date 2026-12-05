@@ -934,7 +934,7 @@ function bakeBounce(map,level){
 class Renderer {
   constructor(canvas) {
     this.canvas=canvas;
-    const contextOptions={antialias:false,alpha:false,depth:true,powerPreference:"low-power"};
+    const contextOptions={antialias:false,alpha:false,depth:true,powerPreference:desktopBuild?"high-performance":"low-power"};
     const modern=canvas.getContext("webgl2",contextOptions);
     const gl=modern||canvas.getContext("webgl",contextOptions);
     if(!gl) throw new Error("WebGL is unavailable");
@@ -1047,6 +1047,30 @@ class Renderer {
     this.staticCount=0;
     this.actorGeometry=new Geometry();
     this.gunGeometry=new Geometry();
+  }
+  supportsFrameFence(){
+    return this.webgl2&&!this.frameFenceFailed;
+  }
+  previousFrameReady(){
+    if(!this.frameFence)return true;
+    const gl=this.gl;
+    const status=gl.clientWaitSync(this.frameFence,0,0);
+    if(status===gl.TIMEOUT_EXPIRED)return false;
+    gl.deleteSync(this.frameFence);
+    this.frameFence=null;
+    if(status===gl.WAIT_FAILED)this.frameFenceFailed=true;
+    return true;
+  }
+  markFrameSubmitted(){
+    const gl=this.gl;
+    if(!this.supportsFrameFence()){
+      // WebGL 1 has no fence. Drain submitted work before the next uncapped frame.
+      gl.finish();
+      return;
+    }
+    this.frameFence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(this.frameFence)gl.flush();
+    else{this.frameFenceFailed=true;gl.finish();}
   }
   fsrSupported(){return this.webgl2&&!this.fsrUnavailable&&!this.postUnavailable;}
   disableFsr(error){

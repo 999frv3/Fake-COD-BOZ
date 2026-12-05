@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const root = document.body;
+const desktopBuild = window.location.protocol==="last-signal:";
 const canvas = $("world");
 const mediaTouch = () => window.matchMedia("(pointer:coarse)").matches;
 function roundLabel(value){
@@ -77,6 +78,7 @@ const arenaProgress=readLocal("last-signal-arena-progress",{});
 let chosen=clamp(Math.trunc(Number(readLocal("last-signal-arena",0))||0),0,MAPS.length-1);
 let renderer,game,menu=null,previousFocus,binding=null;
 let frameTime=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,refreshInterval=0,frameChannel=null;
+let desktopGpuBusy=false,desktopLastRender=null;
 let sampleStart=null,drawnFrames=0,drawCost=0,resolutionStep=0,recoverySamples=0;
 const RESOLUTION_STEPS=[1,.87,.75,.64];
 let audio,master,noiseBuffer;
@@ -289,6 +291,12 @@ function start(spec=MAPS[chosen]){
   clearInput();
   captureLook();
   renderer.build(map,settings.quality,settings);
+  if(desktopBuild){
+    sessionLog.platform="desktop";
+    sessionLog.frames.gpuBusyCallbacks=0;
+    sessionLog.frames.longestCallbackMs=0;
+    sessionLog.frames.longestRenderGapMs=0;
+  }
   logEvent("renderer ready",{webgl:renderer.multisample?2:1});
   startRound(true);
   refreshHud();
@@ -420,7 +428,9 @@ function wave(dt){
         announce("Supply drop · reserves and a shock charge",4);
       }else announce("Round bonus  +"+number(grant),3);
       banner("SECTOR CLEAR",2.25);
-      chime();
+      tone(147,142,.35,.14);
+      tone(196,190,.4,.13,"triangle",.16);
+      tone(294,280,.75,.10,"sine",.31);
     }
   }
   if(g.stage==="break"&&g.time>=g.stageEnd)startRound();
@@ -439,12 +449,13 @@ function enemyTarget(e,p){
   }
   return best||p;
 }
-function hurt(amount){
+function hurt(amount,source){
   const g=game,p=g.player;
   if(g.time<p.invulnerable||g.time-p.lastHurt<.32)return;
   p.lastHurt=g.time;
   p.hp=Math.max(0,p.hp-amount);
   p.hurt=g.time+.53;
+  p.hitBearing=Math.atan2(source.x-p.x,source.z-p.z);
   p.streak=0;
   noise(750,.15,.22);tone(85,45,.21,.18);
   if(p.hp>0)return;
@@ -481,7 +492,7 @@ function updateEnemies(dt){
       if(e.attack>.89){
         e.attack=.08;
         e.reachUntil=g.time+.22;
-        hurt((e.kind==="brute"?33:e.kind==="hunter"?22:e.kind==="runner"?16:21)*g.difficulty.hurt);
+        hurt((e.kind==="brute"?33:e.kind==="hunter"?22:e.kind==="runner"?16:21)*g.difficulty.hurt,e);
         if(g.ended)return;
       }
       continue;
@@ -505,7 +516,14 @@ function updateEnemies(dt){
     const beforeX=e.x,beforeZ=e.z;
     move(e,(dx+clamp(avoidX,-.36,.36))*pace,(dz+clamp(avoidZ,-.36,.36))*pace,.16,false);
     const traveled=Math.hypot(e.x-beforeX,e.z-beforeZ);
-    e.gait=(e.gait||0)+traveled*8;
+    const previousGait=e.gait||0;
+    e.gait=previousGait+traveled*8;
+    if(distance<6&&e.sees&&g.time>=(g.nextEnemyStep||0)&&Math.floor(e.gait/Math.PI)>Math.floor(previousGait/Math.PI)){
+      g.nextEnemyStep=g.time+.17;
+      const volume=.11*(1-distance/6);
+      noise(e.kind==="brute"?250:510,.09,volume);
+      tone(e.kind==="brute"?78:105,42,.10,volume*.72,"sine");
+    }
     if(traveled>.0001)e.motion=Math.min(1,e.motion+dt*11);
   }
 }
@@ -904,6 +922,9 @@ function refreshHud(){
   $("banner").textContent=g.bannerUntil>g.time?g.banner:"";
   $("alert").textContent=g.alertUntil>g.time?g.alert:"";
   $("hitmarker").style.opacity=p.hitmark>g.time?"1":"0";
+  const direction=$("damage-direction");
+  direction.style.opacity=String(clamp((p.hurt-g.time)*2.5,0,1));
+  if(p.hurt>g.time)direction.style.rotate=(p.hitBearing-p.yaw)+"rad";
   $("vignette").style.setProperty("--hurt",String(clamp((p.hurt-g.time)*1.12,0,.68)));
   const optic=activeOptic(g);
   $("hud").dataset.optic=optic;
@@ -1421,6 +1442,8 @@ document.querySelectorAll("[data-touch]").forEach(button=>{
   button.addEventListener("pointercancel",stop);
 });
 function stopFrame(){
+  desktopGpuBusy=false;
+  desktopLastRender=null;
   frameToken++;
   if(frameHandle){
     if(frameHandle.kind==="display")window.cancelAnimationFrame?.(frameHandle.id);
@@ -1442,8 +1465,12 @@ function queueFrame(){
   if(frameHandle!==null||!gameplay())return;
   const token=frameToken,vsync=settings.vsync;
   const run=now=>{if(token===frameToken)frame(now);};
+  const uncappedDesktop=desktopBuild&&!vsync&&settings.fpsLimit===0;
   if(vsync)frameHandle={kind:"display",id:requestAnimationFrame(run)};
-  else if(settings.fpsLimit===0&&window.MessageChannel){
+  else if(uncappedDesktop&&desktopGpuBusy){
+    // Yield while the GPU drains rather than submitting another frame or spinning.
+    frameHandle={kind:"timer",id:setTimeout(()=>run(performance.now()),1)};
+  }else if(settings.fpsLimit===0&&window.MessageChannel){
     // Yield to the event loop without imposing a nested timer delay on Uncapped.
     if(!frameChannel){
       frameChannel=new window.MessageChannel();
@@ -1497,13 +1524,33 @@ function frame(now){
   for(let i=0;i<steps&&!game.ended;i++)update(dt/steps);
   if(game.ended)return;
   const tolerance=settings.vsync?.8:.2;
-  if(sessionLog&&!sessionLog.endedAt&&elapsed>50)sessionLog.frames.slowCallbacks++;
-  if(now+tolerance>=renderTime){
+  const frames=sessionLog&&!sessionLog.endedAt?sessionLog.frames:null;
+  const uncappedDesktop=desktopBuild&&!settings.vsync&&settings.fpsLimit===0;
+  const fenceFrames=uncappedDesktop&&renderer.supportsFrameFence();
+  desktopGpuBusy=fenceFrames&&!renderer.previousFrameReady();
+  if(frames){
+    if(elapsed>50)frames.slowCallbacks++;
+    if(desktopBuild){
+      if(desktopGpuBusy)frames.gpuBusyCallbacks++;
+      frames.longestCallbackMs=Math.max(frames.longestCallbackMs,Math.round(elapsed*10)/10);
+    }
+  }
+  if(!desktopGpuBusy&&now+tolerance>=renderTime){
     const interval=settings.fpsLimit?1000/settings.fpsLimit:0;
     renderTime=interval&&renderTime&&now-renderTime<interval?renderTime+interval:now+interval;
     const started=performance.now();
     renderer.render(game,settings.quality,RESOLUTION_STEPS[resolutionStep],settings);
-    if(sessionLog&&!sessionLog.endedAt)sessionLog.frames.base++;
+    if(uncappedDesktop)renderer.markFrameSubmitted();
+    if(frames){
+      frames.base++;
+      if(desktopBuild){
+        if(desktopLastRender!==null){
+          const gap=Math.round((now-desktopLastRender)*10)/10;
+          frames.longestRenderGapMs=Math.max(frames.longestRenderGapMs,gap);
+        }
+        desktopLastRender=now;
+      }
+    }
     drawCost=drawCost*.88+(performance.now()-started)*.12;
     drawnFrames++;
   }

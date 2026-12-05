@@ -98,7 +98,7 @@ function worldFov(state){
 const OPERATOR = {coat:[.29,.33,.25], glove:[.13,.15,.13], trim:[.61,.30,.15]};
 const MAPS = [
   {
-    id:"terminal", name:"Floodline Terminal", category:"Pump station", terrain:"3 sectors · Flood channels",
+    id:"terminal", name:"Keno der Taten", category:"Pump station", terrain:"3 sectors · Flood channels",
     detail:"Follow the pipes across a tall spillway hall, past falling water and into the grated filter galleries.",
     stone:[.43,.38,.33], floor:[.34,.31,.28], fog:[.095,.075,.068], light:[1,.74,.54], style:"pump", stripe:[.56,.31,.15],
     equipment:[[2.7,5.8,.48],[2.7,7.0,.48]],
@@ -115,7 +115,7 @@ const MAPS = [
     lamps:[[5.4,4.5],[7.9,9.6],[11.0,6.3],[15.2,4.2],[18.3,8.7],[5.5,13.1],[9.5,16.0],[15.5,14.8]]
   },
   {
-    id:"vault", name:"Ember Vault", category:"Foundry", terrain:"4 sectors · Furnace and casting lanes",
+    id:"vault", name:"Askension", category:"Foundry", terrain:"4 sectors · Furnace and casting lanes",
     detail:"Start on the casting floor beneath the hoist. Circle the glowing slag trench and unlock the side workshops.",
     stone:[.45,.34,.30], floor:[.31,.25,.25], fog:[.11,.065,.058], light:[1,.62,.40], style:"foundry", stripe:[.53,.23,.16],
     start:[10.45,12.7,.08], boxStart:[8.55,14.0], recovery:[8.5,11.35], traps:[[10.45,10.72],[16.05,6.7]],
@@ -131,7 +131,7 @@ const MAPS = [
     lamps:[[10.6,4.4],[10.6,7.4],[4.1,6.0],[5.3,11.3],[16.5,6.0],[18.2,10.0],[10.4,12.0],[9.0,17.7],[13.3,17.0]]
   },
   {
-    id:"relay", name:"Saltglass Relay", category:"Coastal transmitter", terrain:"3 sectors · Cliffside terrace",
+    id:"relay", name:"Kal of the Dedd", category:"Coastal transmitter", terrain:"3 sectors · Cliffside terrace",
     detail:"Deploy on the exposed coastal terrace, with the ocean below and a cyan-lit observation deck above.",
     stone:[.35,.42,.43], floor:[.27,.32,.34], fog:[.055,.088,.092], light:[.59,.86,1], style:"relay", stripe:[.25,.52,.51],
     start:[5.9,12.0,Math.PI*.46], boxStart:[8.4,12.45], recovery:[4.35,12.0], traps:[[5.6,11.78],[15.65,15.83]],
@@ -147,7 +147,7 @@ const MAPS = [
     lamps:[[5.7,4.7],[5.5,7.5],[6.1,12.1],[11.95,9.0],[11.6,12.0],[16.25,12.0],[13.25,17.0],[18.35,17.25]]
   },
   {
-    id:"drydock", name:"Drydock Nine", category:"Ship repair dock", terrain:"4 sectors · Ship cradle and repair bays",
+    id:"drydock", name:"Mob of the Dedd", category:"Ship repair dock", terrain:"4 sectors · Ship cradle and repair bays",
     detail:"Fight beside an unfinished ship hull under the gantry crane, then cross the grated repair bay to reach the pumps.",
     stone:[.47,.48,.40], floor:[.36,.37,.31], fog:[.080,.096,.078], light:[.78,1,.84], style:"dock", stripe:[.65,.47,.16],
     start:[11.6,8.45,Math.PI*.72], boxStart:[14.55,7.6], recovery:[10.1,9.2], traps:[[9.75,7.87],[18.6,14.1]],
@@ -163,7 +163,7 @@ const MAPS = [
     lamps:[[5.4,5.2],[5.5,8.65],[10.4,6.7],[14.7,6.75],[18.05,8.2],[6.5,13.85],[12.4,15.45],[19.5,13.7],[20.4,18.2]]
   },
   {
-    id:"sable", name:"Sable Junction", category:"Rail station", terrain:"4 sectors · Long platforms",
+    id:"sable", name:"Tranzet", category:"Rail station", terrain:"4 sectors · Long platforms",
     detail:"Fight across a shuttered platform and a narrow crossover between service rooms.",
     stone:[.47,.44,.40], floor:[.37,.34,.34], fog:[.095,.078,.087], light:[1,.78,.62], style:"rail", stripe:[.55,.36,.25],
     start:[10.5,4.85,0], boxStart:[10.55,6.95], recovery:[11.86,3.5], traps:[[10.60,9.60],[14.07,13.65]],
@@ -179,7 +179,7 @@ const MAPS = [
     lamps:[[10.55,4.1],[10.6,6.8],[5.8,10.55],[10.4,10.5],[15.7,10.55],[4.9,14.9],[6.1,17.6],[14.3,14.4],[18.3,17.1]]
   },
   {
-    id:"coldwater", name:"Coldwater Annex", category:"Refrigeration lab", terrain:"4 sectors · Perimeter loop",
+    id:"coldwater", name:"Fyve", category:"Refrigeration lab", terrain:"4 sectors · Perimeter loop",
     detail:"A cold storage complex with two routes into the experiment wing.",
     stone:[.40,.49,.50], floor:[.38,.43,.44], fog:[.071,.102,.119], light:[.65,.87,1], style:"lab", stripe:[.28,.48,.60],
     start:[16.5,5.15,0], boxStart:[16.64,7.38], recovery:[15.38,4.1], traps:[[16.64,11.78],[7.65,11.85]],
@@ -193,7 +193,7 @@ const MAPS = [
     lamps:[[16.4,4.65],[16.55,8.0],[4.9,5.1],[9.5,5.85],[6.6,8.4],[6.6,12.35],[8.5,16.9],[15.75,12.65],[18.35,16.25]]
   },
   {
-    id:"meridian", name:"Meridian Outpost", category:"Lunar observatory", terrain:"5 sectors · Open lunar traverse",
+    id:"meridian", name:"Muun", category:"Lunar observatory", terrain:"5 sectors · Open lunar traverse",
     detail:"Cross exposed lunar dust and basalt before taking shelter in the sealed pressure hub and metal-floored rover bay.",
     stone:[.55,.61,.68], floor:[.32,.36,.44], fog:[.048,.059,.10], light:[.74,.84,1], style:"lunar", stripe:[.82,.48,.21],
     start:[4.4,4.5,0], boxStart:[4.55,6.9], recovery:[2.85,3.05], traps:[[10.4,11.5],[16.5,12.85]],
@@ -210,7 +210,7 @@ const MAPS = [
     landmarks:[[12.9,20.82,Math.PI,"observatory"],[18.1,2.14,0,"porthole"],[13.77,10.05,-Math.PI/2,"bulk"],[20.78,11.5,-Math.PI/2,"panel"]]
   },
   {
-    id:"breakwater", name:"Breakwater Redoubt", category:"Listening bunker", terrain:"3 sectors · Bunker and motor pool",
+    id:"breakwater", name:"Nakht der Untoden", category:"Listening bunker", terrain:"3 sectors · Bunker and motor pool",
     detail:"Hold the low radio bunker, then take either route around a collapsed service pit in the exposed motor pool.",
     stone:[.40,.39,.34], floor:[.27,.25,.21], fog:[.074,.068,.053], light:[1,.79,.49], style:"redoubt", stripe:[.47,.41,.24],
     start:[7.4,5.3,0], boxStart:[9.2,7.6], recovery:[4.5,4.0], traps:[[14.15,6.6],[8.3,14.1]],
@@ -228,7 +228,7 @@ const MAPS = [
     landmarks:[[8.2,8.83,Math.PI,"receiver"],[11.75,5.02,-Math.PI/2,"bulk"],[19.76,8.6,-Math.PI/2,"pump"],[6.5,19.75,Math.PI,"panel"]]
   },
   {
-    id:"nightward", name:"Nightward Laundry", category:"Abandoned hospital", terrain:"4 sectors · Ward and open cloister",
+    id:"nightward", name:"Verrükt", category:"Abandoned hospital", terrain:"4 sectors · Ward and open cloister",
     detail:"Cross the checkerboard lobby and tiled laundry, then defend an open cloister wrapped around a sunken planted court.",
     stone:[.45,.57,.51], floor:[.29,.39,.37], fog:[.065,.10,.088], light:[.76,1,.86], style:"ward", stripe:[.33,.58,.52],
     start:[4.7,5.5,0], boxStart:[4.6,8.0], recovery:[3.1,4.0], traps:[[10.5,5.05],[16.55,16.1]],
@@ -246,7 +246,7 @@ const MAPS = [
     landmarks:[[5.1,10.82,Math.PI,"linen"],[18.35,7.8,Math.PI,"linen"],[20.82,15.78,-Math.PI/2,"linen"],[5.63,19.81,Math.PI,"tanks"]]
   },
   {
-    id:"mirewatch", name:"Mirewatch Crossing", category:"Swamp outpost", terrain:"4 sectors · Boardwalks and a shallow ford",
+    id:"mirewatch", name:"Shi no Noma", category:"Swamp outpost", terrain:"4 sectors · Boardwalks and a shallow ford",
     detail:"Move between stilt huts on narrow timber bridges or wade through a flooded yard. Water slows both you and the horde.",
     stone:[.38,.39,.24], floor:[.33,.26,.18], fog:[.085,.115,.073], light:[.85,1,.59], style:"marsh", stripe:[.60,.47,.23],
     start:[5.25,4.6,0], boxStart:[6.85,6.48], recovery:[3.4,3.8], traps:[[10.55,4.5],[16.49,9.67]],
@@ -263,7 +263,7 @@ const MAPS = [
     landmarks:[[2.22,5.97,Math.PI/2,"pump"],[13.9,2.2,0,"sluice"],[20.75,14.25,-Math.PI/2,"sluice"],[5.42,19.8,Math.PI,"sluice"]]
   },
   {
-    id:"ironworks", name:"Black Coil Works", category:"Induction factory", terrain:"5 sectors · Catwalk and loading yard",
+    id:"ironworks", name:"Der Raise", category:"Induction factory", terrain:"5 sectors · Catwalk and loading yard",
     detail:"Walk real steel grates over a coolant trench, circle the furnace on concrete, then head into the open gravel loading yard.",
     stone:[.52,.43,.33], floor:[.31,.29,.25], fog:[.12,.079,.047], light:[1,.70,.35], style:"works", stripe:[.84,.53,.12],
     start:[13.2,10.2,0], boxStart:[12.95,12.0], recovery:[10.8,10.1], traps:[[8.7,10.5],[16.14,13.2]],
