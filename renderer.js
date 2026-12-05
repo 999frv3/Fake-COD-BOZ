@@ -11,8 +11,8 @@ const BLUE = [.26,.83,.88];
 const BLACK = [.045,.038,.038];
 const mul = (c,k) => [c[0]*k,c[1]*k,c[2]*k];
 
-const SURFACE = {metal:0,concrete:1,floor:2,light:3,paint:4,wood:5,tile:6,fabric:7,effect:8};
-const UV_SCALE = [1.1,.51,.39,1,.69,1.25,.63,6.2];
+const SURFACE = {metal:0,concrete:1,floor:2,light:3,paint:4,wood:5,tile:6,fabric:7,effect:8,water:9,sky:10};
+const UV_SCALE = [1.1,.51,.39,1,.69,1.25,.63,6.2,0,1,1];
 const FORM_RIM=[[-.31,-.5],[.31,-.5],[.5,-.30],[.5,.30],[.31,.5],[-.31,.5],[-.5,.30],[-.5,-.30]];
 const FORM_SHADE=[.88,1.03,1.09,.99,.77,.71,.75,.88];
 const GUN_PROFILES={
@@ -675,13 +675,14 @@ class ImagePass {
 function addArenaStructure(g,spec,tall){
   switch(spec.style){
     case "lunar":
-      for(const z of [3.05,5.9,8.0]){
-        g.box(4.99,2.87,z,5.98,.26,.20,[.58,.65,.74],SURFACE.metal);
-        g.box(4.99,2.72,z,3.50,.034,.083,[.66,.79,1],SURFACE.light);
-        for(const x of [2.15,7.84])g.box(x,1.42,z,.24,2.83,.19,[.55,.62,.71],SURFACE.metal);
+      for(const z of [3.65,5.35,6.95]){
+        g.pipe(10.3,.62,z,.05,2.0,[.51,.57,.68],1,SURFACE.metal,8);
+        g.face([9.2,1.56,z-.5],[11.4,1.33,z-.5],[11.4,1.33,z+.5],[9.2,1.56,z+.5],[.17,.29,.59],SURFACE.metal);
       }
-      g.box(3.65,.012,6.25,.085,.018,4.5,[.89,.52,.15],SURFACE.paint);
-      g.box(5.25,.012,6.25,.085,.018,4.5,[.89,.52,.15],SURFACE.paint);
+      for(const z of [9.1,10.8,12.55]){
+        g.box(11.48,2.87,z,4.91,.26,.20,[.58,.65,.74],SURFACE.metal);
+        g.box(11.48,2.72,z,3.50,.034,.083,[.66,.79,1],SURFACE.light);
+      }
       break;
     case "redoubt":
       for(const z of [5.65,7.05,8.52]){
@@ -698,8 +699,13 @@ function addArenaStructure(g,spec,tall){
       }
       break;
     case "marsh":
-      for(const z of [4.8,6.9]){
+      for(const z of [3.8,4.7]){
         g.box(5.5,2.84,z,6.95,.22,.19,WOOD,SURFACE.wood);
+      }
+      for(const [x,z] of [[9.4,7.55],[10.9,9.95],[4.23,10.1],[11.7,13.2],[13.0,11.6],[7.55,20.4]]){
+        g.limb([x,-.59,z],[x+.27,3.21,z-.07],.23,.72,[.18,.25,.17],SURFACE.wood,7);
+        g.limb([x+.14,1.73,z],[x-.62,2.77,z+.23],.075,.38,[.22,.31,.18],SURFACE.wood,6);
+        g.form(x+.26,3.14,z,1.45,.62,1.27,[.21,.37,.21],SURFACE.wood,.37,.20);
       }
       break;
     case "works":
@@ -715,6 +721,89 @@ function addArenaStructure(g,spec,tall){
       g.pipe(14.45,2.68,14.8,.035,.70,STEEL,1,SURFACE.metal,8,true);
       g.pipe(14.45,2.23,14.8,.155,.12,RUST,2,SURFACE.metal,12,true);
       break;
+  }
+}
+
+const FLOOR_FINISH={
+  concrete:[SURFACE.concrete,[.40,.41,.43]],
+  deck:[SURFACE.metal,[.48,.57,.67]],
+  ceramic:[SURFACE.tile,[.56,.64,.61]],
+  wood:[SURFACE.wood,[.56,.36,.19]],
+  boardwalk:[SURFACE.wood,[.58,.41,.24]],
+  pavers:[SURFACE.concrete,[.54,.62,.52]],
+  lunarDust:[SURFACE.concrete,[.66,.67,.70]],
+  gravel:[SURFACE.concrete,[.53,.44,.33]],
+  shallows:[SURFACE.water,[.16,.29,.20]]
+};
+
+function addFloor(g,x,z,kind,spec,seed){
+  if(kind==="grate"){
+    const steel=[.41,.47,.49];
+    for(let i=0;i<6;i++){
+      const px=x+.085+i*.166;
+      g.face([px-.028,0,z],[px+.028,0,z],[px+.028,0,z+1],[px-.028,0,z+1],steel,SURFACE.metal);
+    }
+    for(const dz of [.04,.51,.96]){
+      g.box(x+.5,-.035,z+dz,1,.069,.059,mul(steel,.8),SURFACE.metal);
+    }
+    g.face([x,-.80,z],[x+1,-.80,z],[x+1,-.80,z+1],[x,-.80,z+1],[.13,.27,.25],SURFACE.water);
+    return;
+  }
+  if(kind==="checker"){
+    for(let row=0;row<2;row++)for(let col=0;col<2;col++){
+      const px=x+col*.5,pz=z+row*.5;
+      const hue=(row+col)%2?[.18,.26,.24]:[.72,.76,.69];
+      g.face([px,0,pz],[px+.5,0,pz],[px+.5,0,pz+.5],[px,0,pz+.5],hue,SURFACE.tile);
+    }
+    return;
+  }
+  const [surface,color]=FLOOR_FINISH[kind]||[SURFACE.floor,spec.floor];
+  const y=kind==="shallows"?.035:0;
+  g.face([x,y,z],[x+1,y,z],[x+1,y,z+1],[x,y,z+1],mul(color,.91+seed*.014),surface);
+  if(kind==="boardwalk"){
+    for(const dz of [.23,.49,.75])g.box(x+.5,.002,z+dz,.995,.008,.023,[.17,.13,.08],SURFACE.wood);
+  }
+}
+
+function addArenaHorizon(g,spec){
+  if(!spec.horizon)return;
+  const [low,high]=spec.horizon;
+  const vertices=[[-26,-26],[-26,49],[49,49],[49,-26]];
+  for(let face=0;face<4;face++){
+    const [ax,az]=vertices[face],[bx,bz]=vertices[(face+1)%4];
+    g.vertex([ax,-5,az],low,SURFACE.sky,0);
+    g.vertex([bx,-5,bz],low,SURFACE.sky,0);
+    g.vertex([bx,30,bz],high,SURFACE.sky,0);
+    g.vertex([bx,30,bz],high,SURFACE.sky,0);
+    g.vertex([ax,30,az],high,SURFACE.sky,0);
+    g.vertex([ax,-5,az],low,SURFACE.sky,0);
+  }
+  g.face([-26,30,-26],[-26,30,49],[49,30,49],[49,30,-26],high,SURFACE.sky);
+  const marsh=spec.style==="marsh";
+  const lunar=spec.style==="lunar";
+  const ground=marsh?[.16,.31,.22]:lunar?[.37,.38,.41]:[.23,.23,.21];
+  const sea=marsh||spec.style==="dock"||spec.style==="relay";
+  const base=sea?-.60:-1.48;
+  g.face([-24,base,-24],[47,base,-24],[47,base,47],[-24,base,47],ground,sea?SURFACE.water:SURFACE.concrete);
+  for(let i=0;i<16;i++){
+    const [ax,az]=vertices[i%4],[bx,bz]=vertices[(i%4+1)%4];
+    const u=.14+(i>>2)*.23;
+    const x=(ax+(bx-ax)*u)*.45+6,z=(az+(bz-az)*u)*.45+6;
+    const height=(lunar?4.4:2.8)+(i%5)*.78;
+    if(marsh){
+      g.pipe(x,height*.35,z,.22,height*.80,[.16,.21,.15],1,SURFACE.wood,6);
+      g.form(x,height*.80,z,3.1,height*.58,2.6,[.16,.31,.23],SURFACE.wood,.42);
+    }else{
+      g.form(x,height*.37-.52,z,6.1,height,6.5,mul(ground,.89+(i%4)*.14),SURFACE.concrete,.25);
+    }
+  }
+  if(lunar){
+    g.pipe(6,9,42,3.15,.14,[.36,.62,.88],2,SURFACE.sky,24,true);
+    g.pipe(5.19,9.7,41.91,1.52,.08,[.51,.77,.74],2,SURFACE.sky,16,true);
+    for(let i=0;i<25;i++){
+      const x=-18+(i*89)%62,y=3.5+(i*13)%23;
+      g.box(x,y,44,.065,.065,.055,[.65,.72,.84],SURFACE.sky);
+    }
   }
 }
 
@@ -781,7 +870,7 @@ class Renderer {
       varying float mat;
       uniform sampler2D atlas;
       uniform vec3 fog;
-      uniform float flash, lamp, materialDetail, wetHighlights, rayMode;
+      uniform float flash, lamp, materialDetail, wetHighlights, rayMode, waterTime;
       uniform vec3 rayEye, rayLampA, rayLampB, rayTint;
       float reflection(vec3 ray,vec3 source){
         vec3 delta=source-worldPoint;
@@ -790,6 +879,20 @@ class Renderer {
       }
       void main() {
         float tile=floor(mat+.1);
+        if(tile==10.0){
+          gl_FragColor=vec4(shade,1.0);
+          return;
+        }
+        if(tile==9.0){
+          vec2 p=worldPoint.xz;
+          float a=sin(p.x*12.0+p.y*4.2-waterTime*2.1);
+          float b=sin(p.y*16.0-p.x*3.4+waterTime*1.4);
+          float ripple=a*.5+b*.5;
+          float reflection=pow(max(0.0,ripple),6.0)*.16;
+          float mist=1.0-exp(-max(viewPosition.z,0.0)*.033);
+          gl_FragColor=vec4(mix(shade*(.94+.16*ripple)+vec3(.45,.58,.59)*reflection,fog,mist),1.0);
+          return;
+        }
         if(tile==8.0){
           gl_FragColor=vec4(shade,uv.x);
           return;
@@ -827,7 +930,7 @@ class Renderer {
     this.attr={};
     this.uniform={};
     ["position","color","material","texCoord"].forEach(k=>{this.attr[k]=gl.getAttribLocation(p,k);gl.enableVertexAttribArray(this.attr[k]);});
-    ["camera","right","up","forward","zoom","jitter","fog","flash","atlas","lamp","materialDetail","wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint"].forEach(k=>this.uniform[k]=gl.getUniformLocation(p,k));
+    ["camera","right","up","forward","zoom","jitter","fog","flash","atlas","lamp","materialDetail","wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime"].forEach(k=>this.uniform[k]=gl.getUniformLocation(p,k));
     this.atlas=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.atlas);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([183,183,183,255]));
@@ -963,16 +1066,15 @@ class Renderer {
     const g=new Geometry();
     const detail=this.detail=GRAPHICS[quality].details;
     const style=spec.style;
-    const tall=style==="works"?3.95:style==="dock"?3.72:style==="foundry"?3.44:style==="redoubt"?2.74:3.12;
+    const tall=style==="works"?5.35:style==="ward"?4.40:style==="dock"?3.72:style==="foundry"?3.44:style==="redoubt"?2.74:3.12;
     const tileWall=style==="lab"||style==="rail"||style==="ward";
     const features=spec.landmarks||LANDMARKS[style];
-    if(style==="marsh"){
-      const water=[.16,.25,.14];
-      g.face([1,-.48,1],[22,-.48,1],[22,-.48,22],[1,-.48,22],water,SURFACE.floor);
-      for(const [x,z] of [[10,8],[12,11],[9,12],[14,7],[11,18],[3,10],[19,8]]){
-        g.pipe(x,1.52,z,.13,3.9,mul(WOOD,.73),1,SURFACE.wood,6);
-        g.form(x,3.23,z,1.05,.81,.80,[.16,.25,.10],SURFACE.wood,1);
-      }
+    addArenaHorizon(g,spec);
+    for(const index of map.voids){
+      const x=index%size,z=Math.floor(index/size),depth=style==="works"?-1.06:-.54;
+      const color=style==="works"?[.23,.36,.28]:style==="ward"?[.25,.41,.21]:[.33,.31,.24];
+      g.face([x,depth,z],[x+1,depth,z],[x+1,depth,z+1],[x,depth,z+1],color,style==="works"?SURFACE.water:SURFACE.concrete);
+      if(style==="ward")g.form(x+.53,-.14,z+.45,.68,.79,.72,[.34,.47,.19],SURFACE.wood,.45);
     }
     addArenaStructure(g,spec,tall);
     this.ceiling=tall;
@@ -981,6 +1083,9 @@ class Renderer {
     const lampGain=lighting==="cinematic"?1.36:lighting==="soft"?.88:1.12;
     const walls=new Map(map.windows.map(w=>[w.cellX+":"+w.cellZ+":"+w.wallX+":"+w.wallZ,w]));
     g.illuminate=(color,x,y,z)=>{
+      if(TERRAIN[terrainAt(map,x+.002,z+.002)].outdoor){
+        return mul(color,spec.style==="lunar"?.90:1.14);
+      }
       let diffuse=0;
       for(const [lx,lz] of spec.lamps){
         const dx=lx-x,dz=lz-z,dy=(tall-.34-y)*.67;
@@ -1011,11 +1116,10 @@ class Renderer {
     for(let z=1;z<size-1;z++)for(let x=1;x<size-1;x++){
       if(!cells[z*size+x])continue;
       const seed=(x*71+z*29)%19;
-      const variation=style==="ward"?(x+z)%2?.52:1.32:.92+seed*.0095;
-      const floor=mul(spec.floor,variation);
-      const boardwalk=style==="marsh"&&!spec.rooms.some(([x0,z0,x1,z1])=>x>=x0&&x<=x1&&z>=z0&&z<=z1);
-      g.face([x,0,z],[x+1,0,z],[x+1,0,z+1],[x,0,z+1],floor,style==="marsh"?SURFACE.wood:style==="ward"?SURFACE.tile:style==="lunar"?SURFACE.metal:SURFACE.floor);
-      if(!boardwalk)g.face([x,tall,z],[x,tall,z+1],[x+1,tall,z+1],[x+1,tall,z],mul(spec.stone,.57),SURFACE.concrete);
+      const terrain=terrainAt(map,x,z);
+      const outdoor=Boolean(TERRAIN[terrain].outdoor);
+      addFloor(g,x,z,terrain,spec,seed);
+      if(!outdoor)g.face([x,tall,z],[x,tall,z+1],[x+1,tall,z+1],[x+1,tall,z],mul(spec.stone,.57),SURFACE.concrete);
 
       const wall=(ax,az,bx,bz,nx,nz,shade)=>{
         const mx=(ax+bx)*.5,mz=(az+bz)*.5;
@@ -1026,10 +1130,19 @@ class Renderer {
         }
         const stone=mul(spec.stone,shade);
         const finish=tileWall?SURFACE.tile:SURFACE.concrete;
-        if(boardwalk||(style==="marsh"&&z===7&&nz===8&&!opening)){
-          plane(0,1,0,.19,mul(stone,.72),SURFACE.wood);
-          plane(0,1,.72,.85,mul(stone,1.22),SURFACE.wood);
-          plane(.04,.12,0,.85,stone,SURFACE.wood);
+        const pit=map.voids.has(nz*size+nx);
+        if(pit){
+          plane(0,1,style==="works"?-1.06:-.54,0,mul(stone,.56),SURFACE.concrete);
+        }
+        if(outdoor||pit){
+          const railing=terrain==="boardwalk"||terrain==="shallows"||pit;
+          const material=style==="marsh"?SURFACE.wood:SURFACE.metal;
+          const bottom=opening?.46:.24;
+          plane(0,1,0,bottom,mul(stone,.9),SURFACE.concrete);
+          if(railing||opening){
+            plane(0,1,.82,.93,style==="works"?spec.stripe:mul(stone,1.48),material);
+            plane(.04,.13,bottom,.94,mul(stone,1.27),material);
+          }
           return;
         }
         if(opening){
@@ -1061,6 +1174,15 @@ class Renderer {
       if(!cells[z*size+x+1])wall(x+1,z+1,x+1,z,x+1,z,1);
       if(!cells[(z-1)*size+x])wall(x+1,z,x,z,x,z-1,.84);
       if(!cells[(z+1)*size+x])wall(x,z+1,x+1,z+1,x,z+1,1.07);
+      if(!outdoor&&spec.horizon){
+        for(const [dx,dz] of [[-1,0],[1,0],[0,-1],[0,1]]){
+          if(!cells[(z+dz)*size+x+dx]||!TERRAIN[terrainAt(map,x+dx,z+dz)].outdoor)continue;
+          const mx=x+.5+dx*.5,mz=z+.5+dz*.5,deep=dx!==0;
+          const height=tall-2.48;
+          if(height>0)g.box(mx,2.48+height*.5,mz,deep?.12:1.01,height,deep?1.01:.12,mul(spec.stone,1.13),style==="marsh"?SURFACE.wood:SURFACE.concrete);
+          g.box(mx,2.47,mz,deep?.24:1.02,.13,deep?1.02:.24,mul(spec.stripe,1.18),SURFACE.paint);
+        }
+      }
 
       if(cells[z*size+x]===2){
         g.box(x+.5,.006,z+.5,.83,.014,.83,mul(spec.stripe,.78),SURFACE.metal);
@@ -1070,18 +1192,29 @@ class Renderer {
           g.box(x+.5,.032,z+line,.998,.012,.026,mul(STEEL,1.48),SURFACE.metal);
         }
         for(const tie of [.23,.74])g.box(x+tie,.006,z+.5,.126,.014,.81,WOOD,SURFACE.wood);
-      }else if((seed===4||seed===12)&&detail>0){
+      }else if(terrain==="standard"&&(seed===4||seed===12)&&detail>0){
         g.box(x+.46,.004,z+.58,.55,.012,.37,COAL,SURFACE.metal);
         for(let i=0;i<5;i++)g.box(x+.267+i*.094,.014,z+.58,.034,.008,.32,STEEL,SURFACE.metal);
       }
-      if(!boardwalk&&z%4===1&&cells[z*size+x]===1){
+      if(!outdoor&&z%4===1&&cells[z*size+x]===1){
         g.box(x+.5,tall-.15,z+.46,1,.25,.16,STEEL,SURFACE.paint);
         g.box(x+.5,tall-.29,z+.46,1,.036,.28,mul(STEEL,.79),SURFACE.metal);
       }
     }
 
     for(const [x,z] of spec.pillars){
-      if(style==="relay"||style==="lab"){
+      const outdoors=TERRAIN[terrainAt(map,x,z)].outdoor;
+      if(outdoors&&style==="lunar"){
+        g.form(x,.32,z,.73,.66,.57,[.33,.37,.43],SURFACE.concrete,.51,-.22);
+        g.form(x+.105,.15,z+.19,.44,.29,.37,[.52,.54,.60],SURFACE.concrete,.65,.19);
+      }else if(style==="marsh"){
+        const height=outdoors?1.01:tall;
+        g.pipe(x,height*.5-.12,z,.195,height+.24,WOOD,1,SURFACE.wood,9,true);
+        g.pipe(x,height*.71,z,.21,.12,[.46,.37,.22],1,SURFACE.fabric,9,true);
+      }else if(outdoors&&style==="ward"){
+        g.form(x,.34,z,.60,.68,.60,[.36,.49,.35],SURFACE.tile,.91);
+        g.form(x,.83,z,.62,.44,.59,[.19,.42,.24],SURFACE.wood,.53,.11);
+      }else if(style==="relay"||style==="lab"){
         g.pipe(x,tall*.5,z,.22,tall,STEEL,1,SURFACE.paint,10);
         for(const y of [.18,1.2,tall-.21])g.pipe(x,y,z,.253,.12,y===1.2?spec.stripe:STEEL,1,SURFACE.metal,10);
       }else{
@@ -1104,6 +1237,12 @@ class Renderer {
       }
     }
     spec.lamps.forEach(([x,z],i)=>{
+      if(TERRAIN[terrainAt(map,x,z)].outdoor){
+        g.pipe(x,1.04,z,.053,2.04,STEEL,1,SURFACE.metal,8,true);
+        g.box(x,2.12,z,.32,.14,.28,COAL,SURFACE.metal);
+        g.box(x,2.035,z,.22,.038,.18,spec.light,SURFACE.light);
+        return;
+      }
       const fluorescent=style==="rail"||style==="lab"||style==="relay"||style==="ward"||style==="lunar";
       const y=tall-.24;
       g.box(x,y+.09,z,fluorescent?1.35:.88,.18,.28,COAL,SURFACE.metal);
@@ -1120,7 +1259,7 @@ class Renderer {
     for(const w of map.windows){
       const inwardX=w.cellX+.5-w.x,inwardZ=w.cellZ+.5-w.z;
       g.transform(w.x-inwardX*.16,0,w.z-inwardZ*.16,w.axis===0?Math.PI/2:0);
-      g.box(0,1.20,0,.87,1.45,.035,BLACK,SURFACE.concrete);
+      if(!TERRAIN[terrainAt(map,w.cellX,w.cellZ)].outdoor)g.box(0,1.20,0,.87,1.45,.035,BLACK,SURFACE.concrete);
       g.transform(w.x,0,w.z,w.axis===0?Math.PI/2:0);
       for(const x of [-.42,.42])g.box(x,1.24,0,.092,1.54,.15,STEEL,SURFACE.paint);
       g.box(0,.52,0,.91,.09,.21,STEEL,SURFACE.metal);
@@ -1142,6 +1281,9 @@ class Renderer {
       const {type,id}=station;
       g.transform(station.x,0,station.z,station.angle);
       if(type==="wall"){
+        if(TERRAIN[terrainAt(map,station.x,station.z)].outdoor){
+          for(const x of [-.41,.41])g.box(x,.70,.077,.069,1.40,.088,STEEL,SURFACE.metal);
+        }
         g.form(0,1.31,-.029,1.08,.57,.072,mul(COAL,1.6),SURFACE.paint,1);
         g.box(0,1.57,.019,1.00,.024,.031,mul(OCHRE,.73),SURFACE.metal);
         g.box(0,1.063,.025,.89,.028,.022,mul(STEEL,1.54),SURFACE.metal);
@@ -1449,6 +1591,7 @@ class Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const flash=p.flash>state.time?1:0;
     const bob=Math.sin(state.time*10)*p.motion*.028;
+    gl.uniform1f(this.uniform.waterTime,state.time%(TAU*10));
     gl.uniform1f(this.uniform.wetHighlights,Number(options.reflections));
     gl.uniform1f(this.uniform.materialDetail,[.84,.95,1,1.09][this.detail]);
     gl.uniform2f(this.uniform.jitter,temporal.x,temporal.y);

@@ -497,7 +497,7 @@ function updateEnemies(dt){
         avoidZ+=z*(.29-sq)*2.2;
       }
     }
-    const pace=e.speed*(e.hit>g.time?.64:1)*dt;
+    const pace=e.speed*(e.hit>g.time?.64:1)*(TERRAIN[terrainAt(g.map,e.x,e.z)].speed||1)*dt;
     const beforeX=e.x,beforeZ=e.z;
     move(e,(dx+clamp(avoidX,-.36,.36))*pace,(dz+clamp(avoidZ,-.36,.36))*pace,.16,false);
     const traveled=Math.hypot(e.x-beforeX,e.z-beforeZ);
@@ -829,7 +829,7 @@ function update(dt){
   const strafe=Number(held("right"))-Number(held("left"))+touch.x;
   const force=Math.max(1,Math.hypot(forward,strafe));
   const sprint=held("sprint")||keyBindings.sprint==="ShiftLeft"&&unassignedKey("ShiftRight");
-  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1);
+  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1)*(TERRAIN[terrainAt(g.map,p.x,p.z)].speed||1);
   const side=Math.cos(p.yaw),ahead=Math.sin(p.yaw);
   p.motion=Math.min(1,Math.abs(forward)+Math.abs(strafe));
   move(p,(ahead*forward+side*strafe)*speed*dt/force,(side*forward-ahead*strafe)*speed*dt/force,.24);
@@ -977,9 +977,11 @@ function sectorOverview(){
   let grid="";
   for(let z=1;z<size-1;z++)for(let x=1;x<size-1;x++){
     const i=z*size+x,mark=seen.get(i)||"";
-    grid+='<span class="'+(cells[i]?'tile ':'')+(mark?'mark':'')+'">'+mark+'</span>';
+    const ground=map.terrain[i];
+    const terrainClass=ground==="shallows"?" flooded":ground==="grate"?" grated":TERRAIN[ground]?.outdoor?" outdoors":"";
+    grid+='<span class="'+(cells[i]?'tile':'')+terrainClass+(mark?' mark':'')+'">'+mark+'</span>';
   }
-  return '<div class="sector-map" aria-hidden="true">'+grid+'</div><p class="map-legend">@ You · D Bulkhead · W Wall weapon · B Mystery box · P Power · + Perk · R Reforge · T Trap</p>';
+  return '<div class="sector-map" aria-hidden="true">'+grid+'</div><p class="map-legend">@ You · D Bulkhead · W Wall weapon · B Mystery box · P Power · + Perk · R Reforge · T Trap</p><p class="map-legend terrain-legend"><span>Open air</span><span>Water</span><span>Grating</span></p>';
 }
 function showMenu(type){
   if(!menu)previousFocus=document.activeElement;

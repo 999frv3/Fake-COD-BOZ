@@ -199,3 +199,11 @@ body[data-screen="arenas"] .backdrop{background:radial-gradient(ellipse at 56% 1
 }
 
 .hud-wave .hud-arena{display:block;max-width:27vw;margin-bottom:3px;color:#f4d9a4;font-size:.65rem;letter-spacing:.075em;line-height:1.15}
+
+.sector-map .outdoors{background:#786a46}
+.sector-map .flooded{background:#356064}
+.sector-map .grated{background:#566069}
+.terrain-legend{display:flex;flex-wrap:wrap;gap:10px}
+.terrain-legend span::before{content:"";display:inline-block;width:.65em;height:.65em;margin-right:.4em;background:#786a46}
+.terrain-legend span:nth-child(2)::before{background:#356064}
+.terrain-legend span:nth-child(3)::before{background:#566069}

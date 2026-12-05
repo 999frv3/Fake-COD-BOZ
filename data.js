@@ -103,6 +103,8 @@ const MAPS = [
     stone:[.43,.38,.33], floor:[.34,.31,.28], fog:[.095,.075,.068], light:[1,.74,.54], style:"pump", stripe:[.56,.31,.15],
     start:[5.5,5.1,0], boxStart:[5.68,7.60], recovery:[4.07,4.42], traps:[[10.8,6.75],[13.45,12.84]],
     rooms:[[2,3,8,10],[10,3,19,10],[3,12,17,18]],
+    zones:[[10,3,19,10,"grate"],[3,12,17,18,"concrete"],[6,14,15,17,"shallows"]],
+    horizon:[[.27,.39,.41],[.09,.20,.24]],
     links:[[9,6,0,850],[5,11,1,950],[14,11,1,1000]],
     windows:[[6,11,6,10],[1,6,2,6],[7,2,7,3],[20,5,19,5],[14,2,14,3],[19,11,19,10],[2,15,3,15],[11,19,11,18],[18,15,17,15]],
     stations:[[11.4,4.0,"box"],[13.3,16.6,"box"],[6.4,13.2,"box"],[18.05,8.35,"power"],[15.4,8.4,"perk","guard"],[4.15,14.0,"perk","boots"],[11.5,17.4,"perk","hands"],[16.0,16.0,"upgrade"]],
@@ -116,6 +118,7 @@ const MAPS = [
     stone:[.45,.34,.30], floor:[.31,.25,.25], fog:[.11,.065,.058], light:[1,.62,.40], style:"foundry", stripe:[.53,.23,.16],
     start:[10.5,4.75,0], boxStart:[10.6,6.85], recovery:[8.73,4.40], traps:[[10.45,10.72],[16.05,6.7]],
     rooms:[[8,2,13,8],[3,4,6,12],[15,4,19,12],[7,10,14,19]],
+    zones:[[8,2,13,8,"deck"],[7,10,14,19,"grate"]],
     links:[[7,6,0,700],[14,6,0,950],[11,9,1,1000],[6,14,0,1000],[15,14,0,1000]],
     cuts:[[5,12,5,14],[5,14,6,14],[16,12,16,14],[15,14,16,14]],
     windows:[[9,1,9,2],[13,9,13,8],[2,8,3,8],[4,13,4,12],[20,8,19,8],[18,13,18,12],[11,20,11,19],[7,20,7,19],[15,18,14,18]],
@@ -130,6 +133,8 @@ const MAPS = [
     stone:[.35,.42,.43], floor:[.27,.32,.34], fog:[.055,.088,.092], light:[.59,.86,1], style:"relay", stripe:[.25,.52,.51],
     start:[5.5,5.1,0], boxStart:[5.65,7.9], recovery:[3.95,4.75], traps:[[5.6,11.78],[15.65,15.83]],
     rooms:[[2,3,9,9],[3,11,17,13],[11,15,20,19]],
+    zones:[[2,3,9,9,"deck"],[3,11,17,13,"gravel"],[11,15,20,19,"deck"]],
+    horizon:[[.35,.50,.54],[.11,.24,.30]],
     links:[[5,10,1,750],[15,14,1,1150],[10,7,0,1200],[12,10,1,900]],
     cuts:[[11,7,12,9]],
     windows:[[5,2,5,3],[1,7,2,7],[9,10,9,9],[2,12,3,12],[9,14,9,13],[18,12,17,12],[13,20,13,19],[21,18,20,18],[18,14,18,15]],
@@ -144,6 +149,8 @@ const MAPS = [
     stone:[.47,.48,.40], floor:[.36,.37,.31], fog:[.080,.096,.078], light:[.78,1,.84], style:"dock", stripe:[.65,.47,.16],
     start:[5.4,6.1,0], boxStart:[5.4,8.55], recovery:[3.52,5.1], traps:[[9.75,7.87],[18.6,14.1]],
     rooms:[[2,4,7,10],[9,3,19,10],[3,12,16,17],[18,12,21,19]],
+    zones:[[2,4,7,10,"deck"],[9,3,19,10,"gravel"],[3,12,16,17,"grate"],[18,12,21,19,"deck"]],
+    horizon:[[.39,.49,.52],[.15,.24,.30]],
     links:[[8,7,0,800],[5,11,1,950],[15,11,1,950],[17,15,0,1100],[19,11,1,1100]],
     windows:[[2,3,2,4],[1,8,2,8],[7,11,7,10],[12,2,12,3],[20,7,19,7],[10,11,10,10],[2,15,3,15],[10,18,10,17],[22,15,21,15],[20,20,20,19]],
     stations:[[10.4,4.1,"box"],[12.5,16.15,"box"],[19.2,13.25,"box"],[20.3,17.15,"power"],[17.85,4.2,"perk","hands"],[4.1,15.75,"perk","guard"],[18.7,18.2,"perk","boots"],[20.5,18.75,"upgrade"]],
@@ -158,6 +165,8 @@ const MAPS = [
     start:[10.5,4.85,0], boxStart:[10.55,6.95], recovery:[11.86,3.5], traps:[[10.60,9.60],[14.07,13.65]],
     rooms:[[8,3,13,7],[4,9,17,11],[2,13,8,18],[12,13,20,19]],
     cuts:[[9,15,11,15]],
+    zones:[[8,3,13,7,"checker"],[4,9,17,11,"pavers"],[12,13,20,19,"pavers"]],
+    horizon:[[.35,.39,.40],[.21,.22,.29]],
     links:[[10,8,1,750],[6,12,1,850],[14,12,1,1000],[10,15,0,1050]],
     windows:[[7,5,8,5],[12,2,12,3],[13,8,13,7],[3,10,4,10],[18,10,17,10],[9,12,9,11],[1,15,2,15],[5,19,5,18],[21,15,20,15],[18,20,18,19]],
     stations:[[15.6,10.5,"box"],[4.55,17.2,"box"],[13.7,17.75,"box"],[19.35,17.4,"power"],[7.0,16.75,"perk","boots"],[12.65,13.9,"perk","guard"],[7.75,9.45,"perk","hands"],[18.5,18.35,"upgrade"]],
@@ -171,6 +180,7 @@ const MAPS = [
     stone:[.40,.49,.50], floor:[.38,.43,.44], fog:[.071,.102,.119], light:[.65,.87,1], style:"lab", stripe:[.28,.48,.60],
     start:[16.5,5.15,0], boxStart:[16.64,7.38], recovery:[15.38,4.1], traps:[[16.64,11.78],[7.65,11.85]],
     rooms:[[14,3,20,9],[3,3,12,9],[4,11,11,18],[13,11,20,18]],
+    zones:[[14,3,20,9,"checker"],[3,3,12,9,"ceramic"],[4,11,11,18,"deck"],[13,11,20,18,"deck"]],
     links:[[13,6,0,850],[16,10,1,900],[12,15,0,1100],[7,10,1,850]],
     windows:[[18,2,18,3],[21,7,20,7],[14,10,14,9],[2,6,3,6],[10,2,10,3],[6,10,6,9],[3,15,4,15],[9,19,9,18],[21,15,20,15],[17,19,17,18]],
     stations:[[10.4,4.55,"box"],[7.65,16.65,"box"],[16.3,17.15,"box"],[19.4,16.5,"power"],[4.7,7.9,"perk","hands"],[5.65,13.5,"perk","boots"],[15.4,16.8,"perk","guard"],[18.95,17.9,"upgrade"]],
@@ -179,27 +189,32 @@ const MAPS = [
     lamps:[[16.4,4.65],[16.55,8.0],[4.9,5.1],[9.5,5.85],[6.6,8.4],[6.6,12.35],[8.5,16.9],[15.75,12.65],[18.35,16.25]]
   },
   {
-    id:"meridian", name:"Meridian Outpost", category:"Lunar observatory", terrain:"5 sectors · Airlock hub",
-    detail:"Start in a lunar shelter, unlock the pressure hub, then push through the telescope control rooms and rover bay.",
+    id:"meridian", name:"Meridian Outpost", category:"Lunar observatory", terrain:"5 sectors · Open lunar traverse",
+    detail:"Cross exposed lunar dust and basalt before taking shelter in the sealed pressure hub and metal-floored rover bay.",
     stone:[.55,.61,.68], floor:[.32,.36,.44], fog:[.048,.059,.10], light:[.74,.84,1], style:"lunar", stripe:[.82,.48,.21],
     start:[4.4,4.5,0], boxStart:[4.55,6.9], recovery:[2.85,3.05], traps:[[10.4,11.5],[16.5,12.85]],
     rooms:[[2,2,7,8],[9,9,13,13],[11,2,20,7],[15,9,20,14],[8,16,18,20]],
-    cuts:[[6,9,7,10],[11,14,11,14]],
+    cuts:[[6,9,7,10],[11,14,11,14],[1,4,1,6],[2,9,4,10]],
+    zones:[[1,2,7,10,"lunarDust"],[6,8,7,10,"grate"],[9,9,13,13,"deck"],[11,2,20,7,"deck"],[15,9,20,14,"grate"],[8,16,18,20,"deck"]],
+    horizon:[[.009,.012,.025],[.018,.021,.041]],
     links:[[8,10,0,750],[12,8,1,950],[14,11,0,950],[11,15,1,1100],[18,15,1,1150]],
-    windows:[[3,1,3,2],[1,6,2,6],[5,9,5,8],[16,1,16,2],[21,5,20,5],[8,12,9,12],[21,12,20,12],[15,15,15,14],[7,18,8,18],[14,21,14,20]],
+    windows:[[3,1,3,2],[1,7,2,7],[5,9,5,8],[16,1,16,2],[21,5,20,5],[8,12,9,12],[21,12,20,12],[15,15,15,14],[7,18,8,18],[14,21,14,20]],
     stations:[[12.6,3.35,"box"],[16.35,13.15,"box"],[9.1,19.5,"box"],[19.25,10.1,"power"],[11.75,12.8,"perk","hands"],[17.6,4.35,"perk","guard"],[12.05,18.05,"perk","boots"],[17.25,19.2,"upgrade"]],
     pillars:[[3.55,7.4],[6.45,5.25],[13.16,12.66],[16.4,5.6],[18.4,12.8],[10.2,18.04],[15.24,18.4]],
     crates:[[7.3,7.2],[9.45,12.76],[19.65,2.56],[15.52,10.6],[18.4,20.3]],
     lamps:[[4.5,3.7],[4.5,6.6],[7.4,9.55],[11.4,10.4],[12.7,5.4],[17.8,5.6],[17.6,11.0],[19.1,13.5],[11.05,17.2],[15.9,19.1]],
-    landmarks:[[4.4,8.82,Math.PI,"observatory"],[18.1,2.14,0,"porthole"],[13.77,10.05,-Math.PI/2,"bulk"],[20.78,11.5,-Math.PI/2,"panel"]]
+    landmarks:[[12.9,20.82,Math.PI,"observatory"],[18.1,2.14,0,"porthole"],[13.77,10.05,-Math.PI/2,"bulk"],[20.78,11.5,-Math.PI/2,"panel"]]
   },
   {
-    id:"breakwater", name:"Breakwater Redoubt", category:"Listening bunker", terrain:"3 sectors · Close quarters",
-    detail:"A hillside listening post with a low watchroom, a narrow escape tunnel, and a sealed radio vault.",
+    id:"breakwater", name:"Breakwater Redoubt", category:"Listening bunker", terrain:"3 sectors · Bunker and motor pool",
+    detail:"Hold the low radio bunker, then take either route around a collapsed service pit in the exposed motor pool.",
     stone:[.40,.39,.34], floor:[.27,.25,.21], fog:[.074,.068,.053], light:[1,.79,.49], style:"redoubt", stripe:[.47,.41,.24],
     start:[7.4,5.3,0], boxStart:[9.2,7.6], recovery:[4.5,4.0], traps:[[14.15,6.6],[8.3,14.1]],
     rooms:[[3,3,11,8],[13,4,19,11],[4,10,11,19]],
     cuts:[[16,13,16,15],[13,15,16,15]],
+    voids:[[6,14,7,16]],
+    zones:[[3,3,11,8,"concrete"],[4,10,11,12,"grate"],[4,13,11,19,"gravel"]],
+    horizon:[[.31,.39,.47],[.10,.16,.23]],
     links:[[12,6,0,800],[7,9,1,850],[16,12,1,1050],[12,15,0,950]],
     windows:[[2,5,3,5],[6,2,6,3],[10,9,10,8],[17,3,17,4],[20,7,19,7],[14,12,14,11],[3,13,4,13],[12,17,11,17],[8,20,8,19]],
     stations:[[15.5,10.5,"box"],[5.4,17.6,"box"],[10.4,11.12,"box"],[18.45,9.9,"power"],[17.45,5.2,"perk","hands"],[5.25,12.25,"perk","guard"],[10.35,17.0,"perk","boots"],[9.8,18.85,"upgrade"]],
@@ -209,12 +224,15 @@ const MAPS = [
     landmarks:[[8.2,8.83,Math.PI,"receiver"],[11.75,5.02,-Math.PI/2,"bulk"],[19.76,8.6,-Math.PI/2,"pump"],[6.5,19.75,Math.PI,"panel"]]
   },
   {
-    id:"nightward", name:"Nightward Laundry", category:"Abandoned hospital", terrain:"4 sectors · Service loop",
-    detail:"Tiled treatment wards wrap around a disused laundry. Unlock the linen pass to cut across the circuit.",
+    id:"nightward", name:"Nightward Laundry", category:"Abandoned hospital", terrain:"4 sectors · Ward and open cloister",
+    detail:"Cross the checkerboard lobby and tiled laundry, then defend an open cloister wrapped around a sunken planted court.",
     stone:[.45,.57,.51], floor:[.29,.39,.37], fog:[.065,.10,.088], light:[.76,1,.86], style:"ward", stripe:[.33,.58,.52],
-    start:[4.7,5.5,0], boxStart:[4.6,8.0], recovery:[3.1,4.0], traps:[[10.5,5.05],[17.05,14.15]],
+    start:[4.7,5.5,0], boxStart:[4.6,8.0], recovery:[3.1,4.0], traps:[[10.5,5.05],[16.55,16.1]],
     rooms:[[2,3,7,10],[9,3,19,7],[15,9,20,18],[4,12,13,19]],
     cuts:[[11,9,11,11]],
+    voids:[[17,13,18,14]],
+    zones:[[2,3,7,10,"checker"],[9,3,19,7,"ceramic"],[15,9,20,18,"ceramic"],[16,12,19,16,"pavers"],[4,12,13,19,"ceramic"]],
+    horizon:[[.25,.35,.40],[.075,.13,.19]],
     links:[[8,5,0,750],[17,8,1,950],[14,15,0,1050],[6,11,1,850],[11,8,1,1000]],
     windows:[[1,7,2,7],[5,2,5,3],[3,11,3,10],[14,2,14,3],[20,5,19,5],[15,8,15,9],[21,14,20,14],[18,19,18,18],[3,16,4,16],[10,20,10,19]],
     stations:[[14.5,6.48,"box"],[19.1,12.2,"box"],[8.55,18.2,"box"],[19.3,17.5,"power"],[12.5,4.6,"perk","guard"],[18.9,10.45,"perk","hands"],[6.35,16.65,"perk","boots"],[12.7,18.2,"upgrade"]],
@@ -224,12 +242,14 @@ const MAPS = [
     landmarks:[[5.1,10.82,Math.PI,"linen"],[18.35,7.8,Math.PI,"linen"],[20.82,15.78,-Math.PI/2,"linen"],[5.63,19.81,Math.PI,"tanks"]]
   },
   {
-    id:"mirewatch", name:"Mirewatch Crossing", category:"Swamp outpost", terrain:"4 sectors · Boardwalk circuit",
-    detail:"Raised flood huts surround a muddy basin. Long boardwalks give you room to aim and little room to dodge.",
+    id:"mirewatch", name:"Mirewatch Crossing", category:"Swamp outpost", terrain:"4 sectors · Boardwalks and a shallow ford",
+    detail:"Move between stilt huts on narrow timber bridges or wade through a flooded yard. Water slows both you and the horde.",
     stone:[.38,.39,.24], floor:[.33,.26,.18], fog:[.085,.115,.073], light:[.85,1,.59], style:"marsh", stripe:[.60,.47,.23],
     start:[5.25,4.6,0], boxStart:[6.85,6.48], recovery:[3.4,3.8], traps:[[10.55,4.5],[16.49,9.67]],
     rooms:[[2,3,8,7],[12,2,19,6],[14,12,20,18],[3,13,10,19]],
     cuts:[[9,4,9,4],[11,4,11,4],[16,7,16,8],[16,10,16,11],[6,8,6,9],[6,11,6,12],[11,16,11,16],[13,16,13,16]],
+    zones:[[2,3,8,7,"wood"],[2,5,8,7,"boardwalk"],[9,4,11,4,"boardwalk"],[12,2,19,6,"wood"],[16,7,16,11,"boardwalk"],[14,12,20,18,"wood"],[6,8,6,12,"boardwalk"],[3,13,10,19,"wood"],[4,14,9,17,"shallows"],[11,16,13,16,"boardwalk"]],
+    horizon:[[.33,.43,.35],[.12,.22,.19]],
     links:[[10,4,0,750],[16,9,1,1100],[6,10,1,850],[12,16,0,1050]],
     windows:[[1,5,2,5],[5,2,5,3],[8,8,8,7],[14,1,14,2],[20,4,19,4],[13,7,13,6],[21,13,20,13],[18,19,18,18],[2,16,3,16],[7,20,7,19]],
     stations:[[14.45,4.9,"box"],[17.2,17.0,"box"],[4.5,18.5,"box"],[19.48,13.6,"power"],[17.85,3.5,"perk","hands"],[15.25,17.65,"perk","guard"],[4.2,14.55,"perk","boots"],[9.65,18.5,"upgrade"]],
@@ -239,12 +259,15 @@ const MAPS = [
     landmarks:[[2.22,5.97,Math.PI/2,"pump"],[13.9,2.2,0,"sluice"],[20.75,14.25,-Math.PI/2,"sluice"],[5.42,19.8,Math.PI,"sluice"]]
   },
   {
-    id:"ironworks", name:"Black Coil Works", category:"Induction factory", terrain:"5 sectors · Heavy machinery",
-    detail:"A turbine assembly floor links a hoist bay, tool stores, and a loading line behind the furnace.",
+    id:"ironworks", name:"Black Coil Works", category:"Induction factory", terrain:"5 sectors · Catwalk and loading yard",
+    detail:"Walk real steel grates over a coolant trench, circle the furnace on concrete, then head into the open gravel loading yard.",
     stone:[.52,.43,.33], floor:[.31,.29,.25], fog:[.12,.079,.047], light:[1,.70,.35], style:"works", stripe:[.84,.53,.12],
     start:[13.2,10.2,0], boxStart:[12.95,12.0], recovery:[10.8,10.1], traps:[[8.7,10.5],[16.14,13.2]],
     rooms:[[2,4,6,11],[8,2,17,7],[8,9,20,16],[3,13,6,20],[9,18,19,21]],
     cuts:[[8,19,8,19]],
+    voids:[[12,13,14,14]],
+    zones:[[2,4,6,11,"concrete"],[8,2,17,7,"deck"],[11,10,15,15,"grate"],[3,13,6,20,"concrete"],[9,18,19,21,"gravel"]],
+    horizon:[[.31,.28,.23],[.12,.11,.12]],
     links:[[7,6,0,800],[7,10,0,950],[12,8,1,900],[5,12,1,750],[7,15,0,950],[15,17,1,1100],[7,19,0,1000]],
     windows:[[1,7,2,7],[4,3,4,4],[3,12,3,11],[9,1,9,2],[18,5,17,5],[16,8,16,9],[21,12,20,12],[12,17,12,16],[2,16,3,16],[6,21,6,20],[13,22,13,21],[20,19,19,19]],
     stations:[[11.4,3.6,"box"],[17.65,11.95,"box"],[4.6,18.65,"box"],[18.8,14.7,"power"],[11.85,13.15,"perk","guard"],[15.7,4.85,"perk","hands"],[9.95,19.0,"perk","boots"],[18.56,20.4,"upgrade"]],
@@ -254,6 +277,27 @@ const MAPS = [
     landmarks:[[11.2,2.2,0,"press"],[20.77,14.2,-Math.PI/2,"press"],[14.6,16.76,Math.PI,"furnace"],[4.48,20.8,Math.PI,"pump"]]
   }
 ];
+
+const TERRAIN={
+  standard:{},
+  concrete:{},
+  deck:{},
+  checker:{},
+  ceramic:{},
+  grate:{},
+  wood:{},
+  lunarDust:{outdoor:true},
+  gravel:{outdoor:true},
+  pavers:{outdoor:true},
+  boardwalk:{outdoor:true},
+  shallows:{outdoor:true,speed:.64}
+};
+
+function terrainAt(map,x,z){
+  const tx=Math.floor(x),tz=Math.floor(z);
+  if(tx<0||tz<0||tx>=map.size||tz>=map.size)return "standard";
+  return map.terrain[tz*map.size+tx]||"standard";
+}
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const gap = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -266,9 +310,27 @@ function buildMap(spec) {
     for(let z=z0;z<=z1;z++) for(let x=x0;x<=x1;x++) cells[z*size+x]=1;
   };
   spec.rooms.concat(spec.cuts||[]).forEach(carve);
+  const terrain=Array(size*size);
+  const voids=new Set();
+  for(const [x0,z0,x1,z1] of spec.voids||[]){
+    for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
+      const index=z*size+x;
+      cells[index]=0;
+      voids.add(index);
+    }
+  }
+  for(const [x0,z0,x1,z1,kind] of spec.zones||[]){
+    for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
+      if(cells[z*size+x])terrain[z*size+x]=kind;
+    }
+  }
   const doorsAt=[];
   const doors = spec.links.map(([x,z,axis,cost])=>{
-    cells[z*size+x]=2;
+    const index=z*size+x;
+    cells[index]=2;
+    for(const [x0,z0,x1,z1,kind] of spec.zones||[]){
+      if(x>=x0&&x<=x1&&z>=z0&&z<=z1)terrain[index]=kind;
+    }
     return doorsAt[z*size+x]={type:"door",x:x+.5,z:z+.5,axis,cost,open:false};
   });
   const windows = spec.windows.map(([x,z,inX,inZ])=>{
@@ -294,12 +356,12 @@ function buildMap(spec) {
     if(type==="trap"){station.activeUntil=0;station.readyAt=0;}
     return station;
   });
-  const racks=placeWallRacks(spec,size,cells,windows,obstacles,stations);
+  const racks=placeWallRacks(spec,size,cells,windows,obstacles,stations,voids);
   stations.push(...racks);
-  return {spec,size,cells,doors,doorsAt,windows,stations,boxes,traps:stations.filter(station=>station.type==="trap"),obstacles,interactables:[...doors,...windows,...stations]};
+  return {spec,size,cells,terrain,voids,doors,doorsAt,windows,stations,boxes,traps:stations.filter(station=>station.type==="trap"),obstacles,interactables:[...doors,...windows,...stations]};
 }
 
-function placeWallRacks(spec,size,cells,windows,obstacles,stations) {
+function placeWallRacks(spec,size,cells,windows,obstacles,stations,voids) {
   const racks=[];
   const sectors=spec.rooms.slice().sort((a,b)=>{
     const startDistance=([x0,z0,x1,z1])=>Math.hypot(
@@ -313,7 +375,8 @@ function placeWallRacks(spec,size,cells,windows,obstacles,stations) {
     for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
       if(cells[z*size+x]!==1)continue;
       for(const [dx,dz] of [[0,-1],[-1,0],[0,1],[1,0]]){
-        if(cells[(z+dz)*size+x+dx])continue;
+        const wallCell=(z+dz)*size+x+dx;
+        if(cells[wallCell]||voids.has(wallCell))continue;
         if(windows.some(w=>w.cellX===x&&w.cellZ===z&&w.wallX===x+dx&&w.wallZ===z+dz))continue;
         const rack={x:x+.5+dx*.425,z:z+.5+dz*.425,type:"wall",angle:Math.atan2(-dx,-dz),sector};
         const approach={x:x+.5-dx*.25,z:z+.5-dz*.25};
