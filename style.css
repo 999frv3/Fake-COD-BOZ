@@ -20,7 +20,7 @@ h1,h2{font-family:var(--display);font-weight:800;line-height:.91;margin:0;letter
 .command-menu{width:100%;max-width:440px}
 .command-menu h1{font-size:clamp(5.4rem,10.4vw,10rem);letter-spacing:-.045em;color:#fff3dd;line-height:.82}
 .command-menu h1 span,.deployment-brand span{color:#ff913f}
-.command-mode{margin:17px 0 30px;color:#f2c69c;font:700 .85rem/1.3 var(--mono);letter-spacing:.13em;text-transform:uppercase}
+.command-menu .command-actions{margin-top:clamp(16px,3vh,26px)}
 .command-actions{display:grid;gap:3px;padding:6px 0;border-block:1px solid #ffca9b43}
 .command-actions button{
   min-height:49px;padding:8px 15px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;
@@ -196,7 +196,6 @@ body[data-screen="arenas"] .backdrop{
 @media(max-width:710px){
   .home{min-height:100svh;grid-template-columns:1fr;align-content:center;gap:20px;padding:28px clamp(18px,6vw,42px)}
   .command-menu h1{font-size:clamp(4.7rem,18vw,7.6rem)}
-  .command-mode{margin-bottom:18px}
   .operator{grid-row:auto;justify-self:start;align-self:auto;min-width:0}
   .backdrop{background-image:linear-gradient(90deg,#0c0e12df,#0c0e126b),url(command-room.webp?v=19)}
 }
