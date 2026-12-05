@@ -4,43 +4,39 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#110e0c">
 <meta name="description" content="A lightweight first-person zombie survival game. Hold the floodline for fifty rounds.">
-<title>Last Signal — Zombie Survival</title>
-<link rel="stylesheet" href="style.css?v=16">
+<title>CAL:BAZ — Zombie Survival</title>
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body data-screen="home">
 <div class="backdrop" aria-hidden="true"></div>
 <canvas id="world" tabindex="-1" aria-label="First-person game world"></canvas>
 <div id="vignette" aria-hidden="true"></div>
 <main id="home" class="home">
-  <section class="console" aria-labelledby="game-title">
-    <div class="console-screen">
-      <div class="console-status"><span></span> SHELTER CONTROL</div>
-      <h1 id="game-title">LAST SIGNAL</h1>
-      <p class="console-subtitle">50-round solo survival</p>
-      <nav class="console-menu" aria-label="Game menu">
-        <button class="deploy" data-action="maps">Solo survival <span id="arena-count">11 arenas</span></button>
-        <button data-action="graphics">Graphics</button>
-        <button data-action="settings">Settings</button>
-        <button data-action="help">Field guide</button>
-      </nav>
-      <p id="record" class="record"></p>
-    </div>
-    <div class="console-base" aria-hidden="true"><div></div><i></i><i></i><i></i></div>
+  <section class="command-menu" aria-labelledby="game-title">
+    <h1 id="game-title">CAL<span>:</span>BAZ</h1>
+    <p class="command-mode">50-round solo survival</p>
+    <nav class="command-actions" aria-label="Game menu">
+      <button class="deploy" data-action="maps">Solo survival <span id="arena-count">11 arenas</span></button>
+      <button data-action="graphics">Graphics</button>
+      <button data-action="settings">Settings</button>
+      <button data-action="help">Field guide</button>
+    </nav>
+    <p id="record" class="record"></p>
   </section>
   <aside class="operator" aria-label="Equipped operator skin">
-    <p class="operator-label">EQUIPPED OPERATOR</p>
+    <p class="operator-label">Equipped operator</p>
     <strong>Mara Voss</strong>
     <p>Flood Rescue uniform</p>
   </aside>
 </main>
 <main id="deployment" class="deployment" aria-labelledby="deployment-title" hidden>
   <header class="deployment-bar">
-    <button class="outline" data-action="shelter">Back to shelter</button>
-    <span>LAST SIGNAL</span>
+    <span class="deployment-brand" aria-label="CAL:BAZ">CAL<span>:</span>BAZ</span>
+    <button class="outline" data-action="shelter">Main menu</button>
   </header>
   <div class="deployment-inner">
     <div class="deployment-title">
-      <div><p>SOLO SURVIVAL</p><h1 id="deployment-title">Choose an arena</h1></div>
+      <h1 id="deployment-title">Choose an arena</h1>
       <label class="difficulty-picker">Difficulty
         <select id="arena-difficulty"><option value="relaxed">Relaxed</option><option value="standard">Standard</option><option value="hard">Hard</option></select>
       </label>
@@ -80,7 +76,7 @@
 <div id="overlay" class="overlay" hidden>
   <section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabindex="-1">
     <button class="close" data-action="back" aria-label="Close">×</button>
-    <p class="console-status"><span></span> SHELTER CONTROL</p>
+    <p class="console-status"><span></span> CAL:BAZ</p>
     <h2 id="panel-title"></h2>
     <div id="panel-content"></div>
   </section>
@@ -88,6 +84,6 @@
 <script src="data.js?v=16"></script>
 <script src="fsr1.js?v=13"></script>
 <script src="renderer.js?v=17"></script>
-<script src="game.js?v=17"></script>
+<script src="game.js?v=18"></script>
 </body>
 </html>

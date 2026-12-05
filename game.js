@@ -109,7 +109,7 @@ function downloadSession(){
   if(!log)return;
   const url=URL.createObjectURL(new Blob([JSON.stringify(log,null,2)+"\n"],{type:"application/json"}));
   const link=document.createElement("a");
-  link.href=url;link.download="last-signal-session-"+log.startedAt.replace(/[:.]/g,"-")+".json";
+  link.href=url;link.download="cal-baz-session-"+log.startedAt.replace(/[:.]/g,"-")+".json";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -218,7 +218,7 @@ function mapRecord(){
 function createArenaMenu(){
   $("sector-list").innerHTML=MAPS.map((map,i)=>
     '<button class="sector-button" data-action="pick" data-map="'+i+'" aria-pressed="false">'+
-    '<img src="arenas/'+map.id+'.webp" alt="" decoding="async"><span><strong>'+map.name+'</strong><small>'+map.category+'</small></span></button>'
+    '<img src="arenas/'+map.id+'.webp" alt="" loading="lazy" decoding="async"><span><strong>'+map.name+'</strong><small>'+map.category+'</small></span></button>'
   ).join("");
 }
 function refreshArena(){
