@@ -228,6 +228,44 @@ function displayGun(g,id,y,depth,scale) {
 }
 
 function drawLandmark(g,type,spec,ceiling,detail){
+  if(type==="porthole"){
+    g.pipe(0,1.86,.030,.64,.18,STEEL,2,SURFACE.metal,16,true);
+    g.pipe(0,1.86,.133,.534,.05,[.028,.043,.090],2,SURFACE.effect,18,true);
+    g.pipe(-.08,1.9,.166,.233,.017,[.12,.41,.72],2,SURFACE.light,14,true);
+    g.pipe(-.145,1.957,.180,.10,.012,[.30,.62,.68],2,SURFACE.light,10,true);
+    for(const [x,y] of [[-.36,1.67],[.39,1.76],[.31,2.10],[-.25,2.2]]){
+      g.box(x,y,.171,.021,.021,.011,[.83,.90,1],SURFACE.light);
+    }
+    for(const x of [-.47,.47])g.box(x,1.14,.11,.24,.039,.03,ORANGE,SURFACE.light);
+    return;
+  }
+  if(type==="linen"){
+    g.form(0,.08,.15,1.52,.15,.57,STEEL,SURFACE.metal);
+    for(const x of [-.67,.67])g.box(x,.94,.12,.075,1.78,.5,STEEL,SURFACE.metal);
+    for(const y of [.48,.91,1.35,1.76]){
+      g.box(0,y,.13,1.48,.044,.55,mul(STEEL,1.14),SURFACE.metal);
+      for(const x of [-.39,.25])g.form(x,y+.125,.16,.43,.22,.37,[.46,.57,.50],SURFACE.fabric,.92);
+    }
+    return;
+  }
+  if(type==="sluice"){
+    g.form(0,1.13,.01,1.42,2.19,.23,mul(spec.stripe,.67),SURFACE.wood);
+    for(let i=-3;i<=3;i++)g.box(i*.193,1.14,.153,.028,2.07,.02,COAL,SURFACE.wood);
+    for(const y of [.32,1.46,1.84])g.box(0,y,.188,1.48,.080,.098,STEEL,SURFACE.metal);
+    g.pipe(0,1.37,.30,.19,.096,RUST,2,SURFACE.metal,10,true);
+    g.pipe(0,1.37,.356,.09,.043,STEEL,2,SURFACE.metal,10,true);
+    return;
+  }
+  if(type==="press"){
+    g.form(0,.62,.15,1.84,1.24,.72,COAL,SURFACE.metal);
+    for(const x of [-.64,.64])g.form(x,1.91,.12,.29,2.49,.48,spec.stripe,SURFACE.paint);
+    g.form(0,ceiling-.64,.09,1.7,.43,.66,spec.stripe,SURFACE.metal);
+    g.pipe(0,2.29,.20,.225,1.05,STEEL,1,SURFACE.metal,12,true);
+    g.form(0,1.72,.20,.89,.20,.58,STEEL,SURFACE.metal);
+    g.box(0,1.267,.32,.70,.065,.39,[.87,.40,.16],SURFACE.light);
+    for(const x of [-.54,.54])g.box(x,.87,.516,.075,.067,.025,ORANGE,SURFACE.light);
+    return;
+  }
   if(type==="pump"){
     for(const x of [-.42,.25]){
       const rust=x<0?RUST:mul(RUST,.67);
@@ -851,9 +889,17 @@ class Renderer {
     const g=new Geometry();
     const detail=this.detail=GRAPHICS[quality].details;
     const style=spec.style;
-    const tall=style==="dock"?3.72:style==="foundry"?3.44:3.12;
-    const tileWall=style==="lab"||style==="rail";
-    const features=LANDMARKS[style];
+    const tall=style==="works"?3.95:style==="dock"?3.72:style==="foundry"?3.44:style==="redoubt"?2.74:3.12;
+    const tileWall=style==="lab"||style==="rail"||style==="ward";
+    const features=spec.landmarks||LANDMARKS[style];
+    if(style==="marsh"){
+      const water=[.16,.25,.14];
+      g.face([1,-.48,1],[22,-.48,1],[22,-.48,22],[1,-.48,22],water,SURFACE.floor);
+      for(const [x,z] of [[10,8],[12,11],[9,12],[14,7],[11,18],[3,10],[19,8]]){
+        g.pipe(x,1.52,z,.13,3.9,mul(WOOD,.73),1,SURFACE.wood,6);
+        g.form(x,3.23,z,1.05,.81,.80,[.16,.25,.10],SURFACE.wood,1);
+      }
+    }
     this.ceiling=tall;
     const rayLight=options.rt&&options.rt!=="off"?bakeBounce(map,options.rt):null;
     const lighting=options.lighting||"balanced";
@@ -891,8 +937,9 @@ class Renderer {
       if(!cells[z*size+x])continue;
       const seed=(x*71+z*29)%19;
       const floor=mul(spec.floor,.92+seed*.0095);
-      g.face([x,0,z],[x+1,0,z],[x+1,0,z+1],[x,0,z+1],floor,SURFACE.floor);
-      g.face([x,tall,z],[x,tall,z+1],[x+1,tall,z+1],[x+1,tall,z],mul(spec.stone,.57),SURFACE.concrete);
+      const boardwalk=style==="marsh"&&!spec.rooms.some(([x0,z0,x1,z1])=>x>=x0&&x<=x1&&z>=z0&&z<=z1);
+      g.face([x,0,z],[x+1,0,z],[x+1,0,z+1],[x,0,z+1],floor,style==="marsh"?SURFACE.wood:SURFACE.floor);
+      if(!boardwalk)g.face([x,tall,z],[x,tall,z+1],[x+1,tall,z+1],[x+1,tall,z],mul(spec.stone,.57),SURFACE.concrete);
 
       const wall=(ax,az,bx,bz,nx,nz,shade)=>{
         const mx=(ax+bx)*.5,mz=(az+bz)*.5;
@@ -903,6 +950,12 @@ class Renderer {
         }
         const stone=mul(spec.stone,shade);
         const finish=tileWall?SURFACE.tile:SURFACE.concrete;
+        if(boardwalk){
+          plane(0,1,0,.19,mul(stone,.72),SURFACE.wood);
+          plane(0,1,.72,.85,mul(stone,1.22),SURFACE.wood);
+          plane(.04,.12,0,.85,stone,SURFACE.wood);
+          return;
+        }
         if(opening){
           plane(0,1,0,.53,mul(stone,.83),finish);
           plane(0,1,1.96,tall,stone,finish);
@@ -945,7 +998,7 @@ class Renderer {
         g.box(x+.46,.004,z+.58,.55,.012,.37,COAL,SURFACE.metal);
         for(let i=0;i<5;i++)g.box(x+.267+i*.094,.014,z+.58,.034,.008,.32,STEEL,SURFACE.metal);
       }
-      if(z%4===1&&cells[z*size+x]===1){
+      if(!boardwalk&&z%4===1&&cells[z*size+x]===1){
         g.box(x+.5,tall-.15,z+.46,1,.25,.16,STEEL,SURFACE.paint);
         g.box(x+.5,tall-.29,z+.46,1,.036,.28,mul(STEEL,.79),SURFACE.metal);
       }
@@ -975,7 +1028,7 @@ class Renderer {
       }
     }
     spec.lamps.forEach(([x,z],i)=>{
-      const fluorescent=style==="rail"||style==="lab"||style==="relay";
+      const fluorescent=style==="rail"||style==="lab"||style==="relay"||style==="ward"||style==="lunar";
       const y=tall-.24;
       g.box(x,y+.09,z,fluorescent?1.35:.88,.18,.28,COAL,SURFACE.metal);
       g.box(x,y-.02,z,fluorescent?1.22:.68,.037,.15,spec.light,SURFACE.light);
