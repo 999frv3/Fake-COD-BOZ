@@ -230,6 +230,7 @@ function refreshArena(){
   $("arena-record").textContent=stats?.round?"Best round "+roundLabel(stats.round)+" · 50 rounds":"50 rounds";
   $("arena-difficulty").value=settings.difficulty;
   $("arena-deploy").textContent="Deploy";
+  $("arena-deploy").dataset.arena=map.id;
   $("arena-deploy").setAttribute("aria-label","Deploy to "+map.name);
   const image=$("arena-image");
   const url="arenas/"+map.id+".webp";
@@ -254,17 +255,17 @@ function saveArenaResult(state,won=false){
   saveLocal("last-signal-arena-progress",arenaProgress);
 }
 function newGun(id){const item=WEAPONS[id];return {id,ammo:item.mag,stock:item.reserve,level:0};}
-function start(){
+function start(spec=MAPS[chosen]){
   endSession("restarted");
   const graphics={...settings};delete graphics.volume;delete graphics.sensitivity;
-  sessionLog={version:11,startedAt:new Date().toISOString(),arena:MAPS[chosen].name,settings:graphics,events:[],frames:{base:0,slowCallbacks:0}};
+  sessionLog={version:11,startedAt:new Date().toISOString(),arena:spec.name,arenaId:spec.id,settings:graphics,events:[],frames:{base:0,slowCallbacks:0}};
   logEvent("start",{round:1});
   saveSession();
   unlockAudio();
   if(!renderer){
     try{renderer=new Renderer(canvas);}catch(err){console.error(err);logEvent("renderer error",{message:err.message});endSession("renderer unavailable");showMenu("unsupported");return;}
   }
-  const map=buildMap(MAPS[chosen]),[x,z,yaw]=map.spec.start;
+  const map=buildMap(spec),[x,z,yaw]=spec.start;
   const difficulty=DIFFICULTIES[settings.difficulty];
   game={
     map,difficulty,time:0,round:0,stage:"prep",stageEnd:0,
@@ -280,6 +281,7 @@ function start(){
   $("deployment").hidden=true;
   root.dataset.screen="game";
   $("hud").hidden=false;
+  $("hud-arena").textContent=spec.name;
   clearInput();
   captureLook();
   renderer.build(map,settings.quality,settings);
@@ -1126,7 +1128,10 @@ document.addEventListener("click",event=>{
   if(!b)return;
   const action=b.dataset.action;
   if(action==="download-log")downloadSession();
-  if(action==="start")start();
+  if(action==="start"){
+    const spec=b.dataset.arena?MAPS.find(map=>map.id===b.dataset.arena):game?.map.spec;
+    if(spec)start(spec);
+  }
   if(action==="maps")openArenas();
   if(action==="shelter")closeArenas();
   if(action==="resume")resume();

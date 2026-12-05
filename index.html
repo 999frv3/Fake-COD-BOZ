@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#110e0c">
 <meta name="description" content="A lightweight first-person zombie survival game. Hold the floodline for fifty rounds.">
 <title>Last Signal — Zombie Survival</title>
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body data-screen="home">
 <div class="backdrop" aria-hidden="true"></div>
@@ -59,7 +59,7 @@
   </div>
 </main>
 <div id="hud" hidden>
-  <div class="hud-wave"><span>ROUND</span><strong id="round">I</strong><small id="remaining"></small></div>
+  <div class="hud-wave"><span id="hud-arena" class="hud-arena"></span><span>ROUND</span><strong id="round">I</strong><small id="remaining"></small></div>
   <div class="hud-icons"><output id="fps" hidden>— FPS</output><button id="audio-toggle" data-action="audio" aria-label="Toggle sound">♪</button><button data-action="pause" aria-label="Pause game">Ⅱ</button></div>
   <div id="banner" class="banner"></div>
   <div id="alert" class="alert" aria-live="polite"></div>
@@ -85,9 +85,9 @@
     <div id="panel-content"></div>
   </section>
 </div>
-<script src="data.js?v=14"></script>
+<script src="data.js?v=15"></script>
 <script src="fsr1.js?v=13"></script>
-<script src="renderer.js?v=14"></script>
-<script src="game.js?v=14"></script>
+<script src="renderer.js?v=15"></script>
+<script src="game.js?v=15"></script>
 </body>
 </html>
