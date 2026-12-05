@@ -277,7 +277,7 @@ function start(spec=MAPS[chosen]){
     kills:0,cleared:0,earned:0,points:difficulty.credits,
     enemies:[],drops:[],particles:[],power:false,box:{slot:0,rolls:0,until:0,ready:0,prize:null},
     alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0},
-    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,motion:0,streak:0},
+    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,stride:0,gait:0,runBlend:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,motion:0,streak:0},
     ended:false
   };
   closeMenu(false);
@@ -853,6 +853,7 @@ function update(dt){
   }
   const sliding=g.time<p.slideUntil;
   p.slideAmount+=((sliding?1:0)-p.slideAmount)*(1-Math.exp(-dt*20));
+  const fromX=p.x,fromZ=p.z;
   p.motion=sliding?.25:Math.min(1,inputLength);
   if(sliding){
     const distance=(2.8+7*(p.slideUntil-g.time))*dt*terrainSpeed;
@@ -862,6 +863,12 @@ function update(dt){
   }else{
     move(p,moveX*speed*dt/force,moveZ*speed*dt/force,.24);
   }
+  const traveled=Math.hypot(p.x-fromX,p.z-fromZ);
+  const stride=sliding||p.height>0?0:clamp(traveled/(2.83*dt),0,1);
+  p.stride=clamp(p.stride+(stride-p.stride)*(1-Math.exp(-dt*13)),0,1);
+  const running=sprint&&!g.aim&&p.stride>.04&&stride>.08;
+  p.runBlend+=((running?1:0)-p.runBlend)*(1-Math.exp(-dt*12));
+  if(stride>0)p.gait=(p.gait+traveled*8.5)%TAU;
   if(g.time-p.lastHurt>3.6&&p.hp>0)p.hp=Math.min(p.max,p.hp+dt*20);
   if(p.reload&&p.reload<=g.time){
     const gun=current(),amount=Math.min(WEAPONS[gun.id].mag-gun.ammo,gun.stock);

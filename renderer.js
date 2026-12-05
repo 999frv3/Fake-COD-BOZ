@@ -52,16 +52,20 @@ class Geometry {
     this.transform(0,0,0);
     return this;
   }
-  transform(x,y,z,angle=0){
+  transform(x,y,z,angle=0,pitch=0,roll=0){
     this.origin=[x,y,z];
     this.angle=angle;
     this.cos=Math.cos(angle);
     this.sin=Math.sin(angle);
+    this.pitch=pitch;this.pitchCos=Math.cos(pitch);this.pitchSin=Math.sin(pitch);
+    this.roll=roll;this.rollCos=Math.cos(roll);this.rollSin=Math.sin(roll);
     return this;
   }
   vertex(p,c,m,projection,alpha=0){
     let [x,y,z]=p;
     const u=projection===0?z:x,v=projection===1?z:-y;
+    if(this.pitch){const oy=y;y=oy*this.pitchCos-z*this.pitchSin;z=z*this.pitchCos+oy*this.pitchSin;}
+    if(this.roll){const ox=x;x=ox*this.rollCos-y*this.rollSin;y=y*this.rollCos+ox*this.rollSin;}
     if(this.angle){const ox=x;x=ox*this.cos+z*this.sin;z=z*this.cos-ox*this.sin;}
     const [a,b,d]=this.origin;
     x+=a;y+=b;z+=d;
@@ -1568,14 +1572,42 @@ class Renderer {
     gl.uniform3f(u.fog,...fog);
     gl.uniform1f(u.flash,flash);
   }
+  playerLegs(g,p){
+    const slide=p.slideAmount||0;
+    const stride=p.stride||0,run=p.runBlend||0,gait=p.gait||0;
+    const airborne=p.height>0;
+    const height=p.height||0;
+    const pants=mul(OPERATOR.coat,.83);
+    g.transform(p.x,height,p.z,p.yaw);
+    for(const side of [-1,1]){
+      const phase=gait+(side===1?Math.PI:0);
+      const swing=Math.sin(phase)*stride*(.26+run*.15);
+      const stepLift=Math.max(0,Math.cos(phase))*stride*(.12+run*.12);
+      const hip=[side*.17,.84-slide*.36,-.13];
+      const knee=[side*.19,.46+slide*.045+(1-slide)*stepLift*.45,.18+slide*.50+(1-slide)*swing*.53];
+      const footZ=(.25+swing+(airborne?.1:0))*(1-slide)+(.96+side*.12)*slide;
+      const footY=.075+(1-slide)*(airborne?.09:stepLift)+slide*.045;
+      const ankle=[side*.22,footY+.025,footZ];
+      g.limb(hip,knee,.115,.83,pants,SURFACE.fabric,7);
+      g.limb(knee,ankle,.091,.78,pants,SURFACE.fabric,7);
+      g.form(side*.19,knee[1],knee[2]+.058,.18,.17,.13,OPERATOR.glove,SURFACE.fabric,.84);
+      g.form(side*.22,footY,footZ+.087,.157,.145,.29,OPERATOR.glove,SURFACE.fabric,.87);
+      g.box(side*.22,footY-.045,footZ+.09,.159,.036,.29,COAL,SURFACE.metal);
+    }
+  }
   weapon(state,gun=state.player.loadout[state.player.slot]){
     const g=this.gunGeometry.reset(),p=state.player;
     const def=WEAPONS[gun.id];
+    const stride=p.stride||0,run=(p.runBlend||0)*stride;
+    const gait=p.gait||0,sliding=p.slideAmount||0;
+    const swing=Math.sin(gait)*(.018+run*.025)*stride;
+    const bounce=(1-Math.cos(gait*2))*.5*(.018+run*.030)*stride;
     if(def.shape==="blade"){
       const time=clamp((p.slashEnd-state.time||0)/.28,0,1);
       const stroke=time>0?Math.sin(time*Math.PI):0;
-      const sway=Math.sin(state.time*10)*p.motion*.016;
-      g.transform((.205+sway-stroke*.31)*Math.min(1,this.aspect),-.19+stroke*.11,.48+stroke*.11,-.43+stroke*.87);
+      g.transform((.205+swing+sliding*.06-stroke*.31)*Math.min(1,this.aspect),
+        -.19+stroke*.11-bounce-sliding*.085,.48+stroke*.11,-.43+stroke*.87+run*.25,
+        .14*run+.18*sliding,-.13*sliding);
       g.form(.072,-.111,-.127,.155,.145,.234,OPERATOR.coat,SURFACE.fabric,1.13);
       g.form(.016,-.038,-.066,.134,.133,.178,OPERATOR.glove,SURFACE.fabric,.94);
       const color=gun.level?mul(def.color,1+gun.level*.12):def.color;
@@ -1583,11 +1615,13 @@ class Renderer {
       return g;
     }
     const sight=weaponOptic(gun),aimed=activeOptic(state)==="reflex";
-    const bob=Math.sin(state.time*11)*p.motion*.014;
     const dip=p.reload>state.time?.18+Math.sin((p.reload-state.time)*3)*.08:0;
     const kick=Math.max(0,p.flash-state.time)*1.3;
     const [w,h,l]=def.compact?[.099,.086,.306]:GUN_PROFILES[def.shape],opticY=h*.61+.063;
-    g.transform((aimed?0:.194+bob)*Math.min(1,this.aspect),aimed?-opticY:-.223-Math.abs(bob)*.64-dip,.50-kick*.49,aimed?0:-.143);
+    g.transform((aimed?0:.194+swing+sliding*.06)*Math.min(1,this.aspect),
+      aimed?-opticY:-.223-bounce-dip-sliding*.085-run*.065,.50-kick*.49,
+      aimed?0:-.143+run*.29-sliding*.12,aimed?0:run*.21+sliding*.17,
+      aimed?0:swing*.95-sliding*.20);
     const color=gun.level?def.color.map((v,i)=>Math.min(1,v+(i===0?.19:.07))):def.color;
     const slide=mul(color,.97),receiver=mul(color,.61),edge=mul(color,1.19);
     const sidearm=def.shape==="pistol";
@@ -1638,7 +1672,7 @@ class Renderer {
     if(optic&&optic!=="reflex")return;
     const p=state.player,slashing=p.slashEnd>state.time;
     const gun=slashing?p.loadout[SLOTS.knife]:p.loadout[p.slot];
-    const moving=p.motion>.001||p.reload>state.time||p.flash>state.time||slashing;
+    const moving=p.stride>.001||p.slideAmount>.001||p.runBlend>.001||p.reload>state.time||p.flash>state.time||slashing;
     const pose=moving?"":[gun.id,gun.level,optic,this.aspect].join("/");
     if(!pose||pose!==this.cachedWeaponPose){
       this.weaponCount=this.upload(this.gunBuffer,this.weapon(state,gun),this.gl.DYNAMIC_DRAW);
@@ -1682,7 +1716,8 @@ class Renderer {
     gl.clearColor(...fog,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const flash=p.flash>state.time?1:0;
-    const bob=Math.sin(state.time*10)*p.motion*.028;
+    const optic=activeOptic(state);
+    const bob=optic?0:Math.cos((p.gait||0)*2)*(p.stride||0)*(.014+(p.runBlend||0)*.025);
     gl.uniform1f(this.uniform.waterTime,state.time%(TAU*10));
     gl.uniform1f(this.uniform.wetHighlights,Number(options.reflections));
     gl.uniform1f(this.uniform.materialDetail,[.84,.95,1,1.09][this.detail]);
@@ -1693,13 +1728,14 @@ class Renderer {
     gl.uniform1f(this.uniform.lamp,this.detail>0?1:.75);
     this.draw(this.staticBuffer,this.staticCount);
     const actors=this.actors(state);
+    if(!optic&&(p.pitch<-.34||p.slideAmount>.20))this.playerLegs(actors,p);
     this.draw(this.dynamicBuffer,this.upload(this.dynamicBuffer,actors,gl.DYNAMIC_DRAW));
     this.drawEffects(state,options);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.uniform1f(this.uniform.rayMode,0);
     this.view([0,0,0],0,0,1.26,[.07,.065,.058],flash);
     gl.uniform1f(this.uniform.lamp,.48);
-    this.drawWeapon(state,activeOptic(state));
+    this.drawWeapon(state,optic);
     if(output)this.post.present(output,temporal.weight,output.fsr?this.fsr:null);
   }
 }
