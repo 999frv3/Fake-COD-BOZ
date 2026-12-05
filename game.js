@@ -17,7 +17,7 @@ const defaults={quality:"low",difficulty:"standard",sensitivity:1,volume:.55,vsy
 const FPS_LIMITS=[30,45,60,90,120,144,240,0];
 const controls = {
   forward:["Move forward","KeyW"], back:["Move backward","KeyS"], left:["Strafe left","KeyA"], right:["Strafe right","KeyD"],
-  sprint:["Sprint","ShiftLeft"], fire:["Fire (keyboard)","Space"], aim:["Aim (keyboard)","KeyZ"],
+  sprint:["Sprint","ShiftLeft"], jump:["Jump","Space"], slide:["Slide","KeyC"], fire:["Fire (keyboard)","KeyX"], aim:["Aim (keyboard)","KeyZ"],
   use:["Use / buy / repair","KeyE"], reload:["Reload","KeyR"], swap:["Swap weapons","KeyQ"],
   primary:["Primary slot","Digit1"], sidearm:["Sidearm slot","Digit2"], knife:["Knife slot","Digit3"],
   melee:["Quick melee","KeyF"], shock:["Shock charge","KeyG"], map:["Sector map","KeyM"],
@@ -30,6 +30,8 @@ const bindable = code => typeof code==="string" && /^[A-Za-z0-9]+$/.test(code) &
 const displayKey = code => code.replace(/^Key|^Digit|^Arrow/,"").replace(/(Left|Right)$/," $1").replace(/^ /,"").replace(/^Page/,"Page ");
 const keyBindings={};
 const savedBindings=readLocal("last-signal-bindings",{});
+// Old saves used Space as the default keyboard fire key.
+if(!savedBindings.jump&&savedBindings.fire==="Space")delete savedBindings.fire;
 const assigned=new Set();
 for(const action of Object.keys(controls)){
   const code=savedBindings[action];
@@ -205,7 +207,9 @@ function releaseLook(){
   showCaptureState("idle");
 }
 function clearInput(){
-  keys.clear();mouseFire=false;mouseAim=false;hoverPosition=null;
+  keys.clear();
+  if(game){game.player.jumpRequested=false;game.player.slideRequested=false;}
+  mouseFire=false;mouseAim=false;hoverPosition=null;
   Object.assign(touch,{x:0,z:0,shoot:false,aim:false,look:null,stick:null});
   $("stick").firstElementChild.style.transform="";
   $("touch-aim").setAttribute("aria-pressed","false");
@@ -273,7 +277,7 @@ function start(spec=MAPS[chosen]){
     kills:0,cleared:0,earned:0,points:difficulty.credits,
     enemies:[],drops:[],particles:[],power:false,box:{slot:0,rolls:0,until:0,ready:0,prize:null},
     alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0},
-    player:{x,z,yaw,pitch:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,motion:0,streak:0},
+    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,motion:0,streak:0},
     ended:false
   };
   closeMenu(false);
@@ -572,7 +576,7 @@ function hitTest(yaw,pitch,max){
     const ex=e.x-p.x,ez=e.z-p.z;
     if(ex*ex+ez*ez>nearest*nearest+.5)continue;
     for(const [y,r,head] of [[1.53*h,.23*h,true],[1.0*h,.36*h,false],[.49*h,.30*h,false]]){
-      const ey=y-1.53,depth=ex*dx+ey*dy+ez*dz;
+      const ey=y-playerEyeHeight(p),depth=ex*dx+ey*dy+ez*dz;
       if(depth<0||depth>=nearest)continue;
       const deviation=(ex-dx*depth)**2+(ey-dy*depth)**2+(ez-dz*depth)**2;
       if(deviation>r*r||!visible(p.x,p.z,e.x,e.z))continue;
@@ -815,6 +819,7 @@ function updateBoxMarker(target){
   }
 }
 function update(dt){
+  if(dt<=0)return;
   const g=game,p=g.player;
   g.time+=dt;
   g.aim=WEAPONS[current().id].shape!=="blade"&&(mouseAim||touch.aim||held("aim"));
@@ -827,12 +832,36 @@ function update(dt){
   p.pitch=clamp(p.pitch+tilt*dt,-1.13,1.13);
   const forward=Number(held("forward")||unassignedKey("ArrowUp"))-Number(held("back")||unassignedKey("ArrowDown"))+touch.z;
   const strafe=Number(held("right"))-Number(held("left"))+touch.x;
-  const force=Math.max(1,Math.hypot(forward,strafe));
+  const inputLength=Math.hypot(forward,strafe);
+  const force=Math.max(1,inputLength);
   const sprint=held("sprint")||keyBindings.sprint==="ShiftLeft"&&unassignedKey("ShiftRight");
-  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1)*(TERRAIN[terrainAt(g.map,p.x,p.z)].speed||1);
+  const terrainSpeed=TERRAIN[terrainAt(g.map,p.x,p.z)].speed||1;
+  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1)*terrainSpeed;
   const side=Math.cos(p.yaw),ahead=Math.sin(p.yaw);
-  p.motion=Math.min(1,Math.abs(forward)+Math.abs(strafe));
-  move(p,(ahead*forward+side*strafe)*speed*dt/force,(side*forward-ahead*strafe)*speed*dt/force,.24);
+  const moveX=ahead*forward+side*strafe,moveZ=side*forward-ahead*strafe;
+  if(p.jumpRequested&&p.height===0&&g.time>=p.slideUntil)p.verticalSpeed=3.9;
+  if(p.slideRequested&&g.time>=p.nextSlide&&p.height===0&&p.verticalSpeed===0&&inputLength>.15){
+    p.slideX=moveX/inputLength;
+    p.slideZ=moveZ/inputLength;
+    p.slideUntil=g.time+.54;
+    p.nextSlide=g.time+.86;
+  }
+  p.jumpRequested=p.slideRequested=false;
+  if(p.height>0||p.verticalSpeed>0){
+    p.height=Math.max(0,p.height+p.verticalSpeed*dt);
+    p.verticalSpeed=p.height>0?p.verticalSpeed-13*dt:0;
+  }
+  const sliding=g.time<p.slideUntil;
+  p.slideAmount+=((sliding?1:0)-p.slideAmount)*(1-Math.exp(-dt*20));
+  p.motion=sliding?.25:Math.min(1,inputLength);
+  if(sliding){
+    const distance=(2.8+7*(p.slideUntil-g.time))*dt*terrainSpeed;
+    const {x,z}=p;
+    move(p,p.slideX*distance,p.slideZ*distance,.24);
+    if(Math.hypot(p.x-x,p.z-z)<distance*.12)p.slideUntil=g.time;
+  }else{
+    move(p,moveX*speed*dt/force,moveZ*speed*dt/force,.24);
+  }
   if(g.time-p.lastHurt>3.6&&p.hp>0)p.hp=Math.min(p.max,p.hp+dt*20);
   if(p.reload&&p.reload<=g.time){
     const gun=current(),amount=Math.min(WEAPONS[gun.id].mag-gun.ammo,gun.stock);
@@ -911,6 +940,7 @@ const focusables = 'button:not(:disabled), select, input';
 const key = action => displayKey(keyBindings[action]);
 const helpRows = () => [
   [[key("forward"),key("left"),key("back"),key("right")].join(" / "),"Move. Hold "+key("sprint")+" to sprint."],
+  [key("jump")+" / "+key("slide"),"Jump / slide while moving"],
   ["Mouse","Move the mouse to look. Left-click to fire or hold right-click to aim."],
   [key("reload")+" / "+key("swap"),"Reload / swap firearms"],
   [[key("primary"),key("sidearm"),key("knife")].join(" / "),"Select primary, sidearm, or knife"],
@@ -1233,6 +1263,8 @@ document.addEventListener("keydown",e=>{
   if(action||["ArrowUp","ArrowDown","Digit1","Digit2"].includes(e.code))e.preventDefault();
   keys.add(e.code);
   if(e.repeat&&action!=="use")return;
+  if(action==="jump")game.player.jumpRequested=true;
+  if(action==="slide")game.player.slideRequested=true;
   if(action==="reload")reload();
   if(action==="swap")swap();
   if(Object.prototype.hasOwnProperty.call(SLOTS,action))selectSlot(SLOTS[action]);
@@ -1363,6 +1395,8 @@ document.querySelectorAll("[data-touch]").forEach(button=>{
     if(!gameplay())return;
     e.preventDefault();button.setPointerCapture(e.pointerId);
     const action=button.dataset.touch;
+    if(action==="jump")game.player.jumpRequested=true;
+    if(action==="slide")game.player.slideRequested=true;
     if(action==="use")interact();
     if(action==="reload")reload();
     if(action==="swap")swap();

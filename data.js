@@ -406,3 +406,7 @@ function placeWallRacks(spec,size,cells,windows,obstacles,stations,voids) {
   });
   return racks;
 }
+
+function playerEyeHeight(player){
+  return 1.53+(player.height||0)-.58*(player.slideAmount||0);
+}

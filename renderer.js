@@ -1688,7 +1688,7 @@ class Renderer {
     gl.uniform1f(this.uniform.materialDetail,[.84,.95,1,1.09][this.detail]);
     gl.uniform2f(this.uniform.jitter,temporal.x,temporal.y);
     const fov=worldFov(state);
-    this.view([p.x,1.53+bob,p.z],p.yaw,p.pitch,fov,fog,flash);
+    this.view([p.x,playerEyeHeight(p)+bob,p.z],p.yaw,p.pitch,fov,fog,flash);
     this.rayReflections(state,options.rt==="high");
     gl.uniform1f(this.uniform.lamp,this.detail>0?1:.75);
     this.draw(this.staticBuffer,this.staticCount);
