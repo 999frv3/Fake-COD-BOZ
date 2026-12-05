@@ -218,7 +218,7 @@ function mapRecord(){
 function createArenaMenu(){
   $("sector-list").innerHTML=MAPS.map((map,i)=>
     '<button class="sector-button" data-action="pick" data-map="'+i+'" aria-pressed="false">'+
-    '<img src="arenas/'+map.id+'.webp" alt="" loading="lazy" decoding="async"><span><strong>'+map.name+'</strong><small>'+map.category+'</small></span></button>'
+    '<img src="arenas/'+map.id+'.webp" alt="" loading="lazy" decoding="async"><strong>'+map.name+'</strong></button>'
   ).join("");
 }
 function refreshArena(){
@@ -1162,11 +1162,12 @@ $("arena-difficulty").addEventListener("change",e=>{
   saveLocal("last-signal-settings",settings);
 });
 $("sector-list").addEventListener("keydown",e=>{
-  const direction={ArrowUp:-1,ArrowDown:1,ArrowLeft:-1,ArrowRight:1}[e.code];
+  const columns=Number(getComputedStyle(e.currentTarget).getPropertyValue("--arena-columns"))||1;
+  const direction={ArrowUp:-columns,ArrowDown:columns,ArrowLeft:-1,ArrowRight:1}[e.code];
   if(!direction)return;
   e.preventDefault();
-  const next=(chosen+direction+MAPS.length)%MAPS.length;
-  const button=$("sector-list").querySelector('[data-map="'+next+'"]');
+  const next=clamp(chosen+direction,0,MAPS.length-1);
+  const button=e.currentTarget.querySelector('[data-map="'+next+'"]');
   button.click();
   button.focus();
 });

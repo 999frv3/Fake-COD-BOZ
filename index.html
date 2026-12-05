@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#110e0c">
 <meta name="description" content="A lightweight first-person zombie survival game. Hold the floodline for fifty rounds.">
 <title>CAL:BAZ — Zombie Survival</title>
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body data-screen="home">
 <div class="backdrop" aria-hidden="true"></div>
@@ -35,12 +35,7 @@
     <button class="outline" data-action="shelter">Main menu</button>
   </header>
   <div class="deployment-inner">
-    <div class="deployment-title">
-      <h1 id="deployment-title">Choose an arena</h1>
-      <label class="difficulty-picker">Difficulty
-        <select id="arena-difficulty"><option value="relaxed">Relaxed</option><option value="standard">Standard</option><option value="hard">Hard</option></select>
-      </label>
-    </div>
+    <h1 id="deployment-title" class="deployment-title">Choose an arena</h1>
     <div class="deployment-grid">
       <nav class="sector-list" id="sector-list" aria-label="Arenas"></nav>
       <section class="arena-preview" aria-labelledby="arena-name">
@@ -48,7 +43,12 @@
         <div class="arena-summary">
           <div><h2 id="arena-name"></h2><p id="arena-detail"></p></div>
           <div class="arena-facts"><span id="arena-terrain"></span><span id="arena-record"></span></div>
-          <button id="arena-deploy" class="primary" data-action="start">Deploy</button>
+          <div class="arena-launch">
+            <label class="difficulty-picker">Difficulty
+              <select id="arena-difficulty"><option value="relaxed">Relaxed</option><option value="standard">Standard</option><option value="hard">Hard</option></select>
+            </label>
+            <button id="arena-deploy" class="primary" data-action="start">Deploy</button>
+          </div>
         </div>
       </section>
     </div>
@@ -84,6 +84,6 @@
 <script src="data.js?v=16"></script>
 <script src="fsr1.js?v=13"></script>
 <script src="renderer.js?v=17"></script>
-<script src="game.js?v=18"></script>
+<script src="game.js?v=19"></script>
 </body>
 </html>
