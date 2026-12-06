@@ -59,9 +59,12 @@ const savedPreset=Object.prototype.hasOwnProperty.call(GRAPHICS,storedSettings.q
 const settings={...defaults,...EFFECT_PRESETS[savedPreset]};
 const savedKeys=Object.keys(storedSettings);
 for(const id of savedKeys)if(Object.hasOwn(defaults,id))settings[id]=storedSettings[id];
-if(!DIFFICULTIES[settings.difficulty])settings.difficulty=defaults.difficulty;
+if(!Object.hasOwn(DIFFICULTIES,settings.difficulty))settings.difficulty=defaults.difficulty;
 if(!Object.prototype.hasOwnProperty.call(GRAPHICS,settings.quality))settings.quality=defaults.quality;
 if(!FPS_LIMITS.includes(settings.fpsLimit))settings.fpsLimit=defaults.fpsLimit;
+for(const [id,min,max] of [["volume",0,1],["sensitivity",.35,2.25]]){
+  settings[id]=Number.isFinite(settings[id])?clamp(settings[id],min,max):defaults[id];
+}
 for(const id of ["vsync","adaptive","showFps","ao","reflections"])if(typeof settings[id]!=="boolean")settings[id]=defaults[id];
 const selectValues={
   lighting:["soft","balanced","cinematic"],rt:["off","low","high"],sharpness:["off","soft","strong"],
@@ -77,9 +80,11 @@ let record=readLocal("last-signal-best",{round:0,kills:0,wins:0});
 const arenaProgress=readLocal("last-signal-arena-progress",{});
 let chosen=clamp(Math.trunc(Number(readLocal("last-signal-arena",0))||0),0,MAPS.length-1);
 let renderer,game,menu=null,previousFocus,binding=null;
-let frameTime=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,refreshInterval=0,frameChannel=null;
+let frameTime=null,simulationDebt=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,refreshInterval=0,frameChannel=null;
 let desktopGpuBusy=false,desktopLastRender=null;
 let sampleStart=null,drawnFrames=0,drawCost=0,resolutionStep=0,recoverySamples=0;
+const SIMULATION_STEP=1/120;
+const CARDINAL_STEPS=[[-1,0],[1,0],[0,-1],[0,1]];
 const RESOLUTION_STEPS=[1,.87,.75,.64];
 let audio,master,noiseBuffer;
 const keys=new Set();
@@ -276,10 +281,10 @@ function start(spec=MAPS[chosen]){
   game={
     map,difficulty,time:0,round:0,stage:"prep",stageEnd:0,
     queued:0,waveSize:0,nextSpawn:0,path:null,pathCell:-1,aim:false,
-    kills:0,cleared:0,earned:0,points:difficulty.credits,
+    kills:0,cleared:0,earned:0,points:difficulty.credits,repairCredits:0,
     enemies:[],drops:[],particles:[],power:false,box:{slot:0,rolls:0,until:0,ready:0,prize:null},
-    alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0},
-    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,stride:0,gait:0,runBlend:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,motion:0,streak:0},
+    alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0,sale:0},
+    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,stride:0,gait:0,runBlend:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,repairAt:0},
     ended:false
   };
   closeMenu(false);
@@ -310,6 +315,7 @@ function startRound(first=false){
   logEvent("round started");
   saveSession();
   g.stage="prep";
+  g.repairCredits=0;
   g.stageEnd=g.time+(first?4:3);
   g.hunt=g.round%7===0;
   g.queued=5+Math.floor(g.round*1.17)+(g.round===50?8:0);
@@ -335,27 +341,27 @@ function canWalk(x,z,r,props=true){
   return true;
 }
 function move(actor,dx,dz,r,props=true){
-  if(canWalk(actor.x+dx,actor.z,r,props))actor.x+=dx;
-  if(canWalk(actor.x,actor.z+dz,r,props))actor.z+=dz;
+  if(dx&&canWalk(actor.x+dx,actor.z,r,props))actor.x+=dx;
+  if(dz&&canWalk(actor.x,actor.z+dz,r,props))actor.z+=dz;
 }
 function makePath(){
   const {map,player}=game;
   const width=map.size;
-  const path=new Int16Array(width*width).fill(-1);
-  const queue=new Uint16Array(width*width);
+  const path=(game.path??=new Int16Array(width*width)).fill(-1);
+  const queue=(game.pathQueue??=new Uint16Array(width*width));
   const start=placedMapIndex(player.x,player.z);
   let read=0,write=1;
   queue[0]=start;path[start]=0;
   while(read<write){
     const i=queue[read++],x=i%width,z=Math.floor(i/width);
-    for(const [nx,nz] of [[x-1,z],[x+1,z],[x,z-1],[x,z+1]]){
+    for(const [dx,dz] of CARDINAL_STEPS){
+      const nx=x+dx,nz=z+dz;
       const ni=nz*width+nx;
       if(path[ni]!==-1||!tileOpen(nx,nz))continue;
       path[ni]=path[i]+1;
       queue[write++]=ni;
     }
   }
-  game.path=path;
   game.pathCell=start;
 }
 function visible(ax,az,bx,bz,allowTarget=false){
@@ -441,7 +447,8 @@ function enemyTarget(e,p){
   const x=Math.floor(e.x),z=Math.floor(e.z),value=path[z*map.size+x];
   if(value===0)return p;
   let best=null,bestCost=Infinity;
-  for(const [nx,nz] of [[x-1,z],[x+1,z],[x,z-1],[x,z+1]]){
+  for(const [dx,dz] of CARDINAL_STEPS){
+    const nx=x+dx,nz=z+dz;
     const dist=path[nz*map.size+nx];
     if(dist<0||dist>=value)continue;
     const score=dist+Math.hypot(p.x-nx-.5,p.z-nz-.5)*.025;
@@ -456,7 +463,6 @@ function hurt(amount,source){
   p.hp=Math.max(0,p.hp-amount);
   p.hurt=g.time+.53;
   p.hitBearing=Math.atan2(source.x-p.x,source.z-p.z);
-  p.streak=0;
   noise(750,.15,.22);tone(85,45,.21,.18);
   if(p.hp>0)return;
   if(!p.perks.recovery){finish(false);return;}
@@ -482,7 +488,7 @@ function updateEnemies(dt){
       if(e.window.boards>0)continue;
       e.window=null;
     }
-    if(g.time>=(e.seeAt||0)){
+    if(distance<.80||g.time>=(e.seeAt||0)){
       e.seeAt=g.time+.16+Math.random()*.13;
       e.sees=visible(e.x,e.z,p.x,p.z);
     }
@@ -540,32 +546,41 @@ function particles(x,y,z,color,count=6){
     size:.022+Math.random()*.035,life:.19+Math.random()*.29,color
   });
 }
+function combatCredits(amount){
+  earn(amount*(game.boosts.double>game.time?2:1));
+}
 function resupply(fraction=1){
   for(const gun of game.player.loadout){
     if(!gun||weaponSlot(gun.id)===SLOTS.knife)continue;
     const def=WEAPONS[gun.id];
     gun.stock=Math.min(def.reserve,gun.stock+Math.ceil(def.reserve*fraction));
+    if(fraction===1)gun.ammo=def.mag;
   }
+  if(fraction===1)game.player.reload=0;
 }
-function kill(e,head,loot=true){
+function kill(e,head,loot=true,meleeKill=false){
   const g=game,i=g.enemies.indexOf(e);
   if(i<0)return;
   g.enemies.splice(i,1);g.kills++;
-  earn((e.kind==="brute"?250:head?130:100)*(g.boosts.double>g.time?2:1));
+  combatCredits(e.kind==="brute"?250:meleeKill?150:head?130:100);
   particles(e.x,1,e.z,e.kind==="brute"?BLUE:RUST,e.kind==="brute"?12:7);
   if(loot&&g.drops.length<5&&(g.kills%14===0||e.kind==="brute"||Math.random()<.055)){
     const random=Math.random();
-    const kind=random<.40?"ammo":random<.58?"double":random<.78?"impact":random<.95?"repair":"surge";
+    const kind=random<.36?"ammo":random<.53?"double":random<.71?"impact":random<.87?"repair":random<.93?"surge":"sale";
     g.drops.push({x:e.x,z:e.z,kind,until:g.time+20});
   }
 }
-function strike(e,amount,head){
+function strike(e,amount,head,meleeKill=false){
   e.hit=game.time+.14;e.hp-=amount;
-  if(e.hp<=0||game.boosts.impact>game.time&&e.kind!=="brute")kill(e,head);
+  if(e.hp<=0||game.boosts.impact>game.time&&e.kind!=="brute")kill(e,head,true,meleeKill);
 }
 function pickup(item){
   const g=game;
-  if(item.kind==="ammo"){resupply();announce("Reserve ammunition refilled");}
+  if(item.kind==="ammo"){resupply();announce("Max ammo · magazines and reserves refilled");}
+  if(item.kind==="sale"){
+    g.boosts.sale=g.time+25;
+    announce("Box Rush · mystery box rolls cost 100 for 25 seconds",4);
+  }
   if(item.kind==="double"){g.boosts.double=g.time+25;announce("Double credits · 25 seconds");}
   if(item.kind==="impact"){g.boosts.impact=g.time+18;announce("Overcharge · instant kills on ordinary undead",3.6);}
   if(item.kind==="repair"){
@@ -637,7 +652,7 @@ function fire(){
   }
   if(hit){
     p.hitmark=g.time+.13;
-    if(++p.streak%3===0)earn(9);
+    combatCredits(10);
   }
 }
 function melee(){
@@ -648,7 +663,7 @@ function melee(){
   noise(590,.11,.15);
   const match=hitTest(p.yaw,p.pitch-.14,def.range)||hitTest(p.yaw,p.pitch,def.range);
   if(match){
-    strike(match.e,(def.damage+Math.min(90,g.round*3))*level,false);
+    strike(match.e,(def.damage+Math.min(90,g.round*3))*level,false,true);
     p.hitmark=g.time+.14;
   }
 }
@@ -725,20 +740,24 @@ function label(s){
     if(s.readyAt>g.time)return "Arc trap · "+Math.ceil(s.readyAt-g.time)+"s";
     return "Arm arc trap · "+number(TRAP_PRICE);
   }
-  if(s.type==="box")return g.box.prize?"Take "+WEAPONS[g.box.prize].name:g.box.until>g.time?"Mystery box rolling…":"Mystery box · "+number(BOX_PRICE);
+  if(s.type==="box")return g.box.prize?"Take "+WEAPONS[g.box.prize].name:g.box.until>g.time?"Mystery box rolling…":"Mystery box · "+number(boxPrice(g));
   return !g.power?"Reforge bench · Restore power":gun.level===3?(weaponSlot(gun.id)===SLOTS.knife?"Knife fully reforged":"Resupply "+WEAPONS[gun.id].name+" · 800"):"Reforge "+WEAPONS[gun.id].name+" · "+number(upgradePrice(gun));
 }
 function upgradePrice(gun){return [3500,4900,6500][gun.level];}
+function boxPrice(state){return state.boosts.sale>state.time?100:BOX_PRICE;}
 function interact(repeated=false){
-  const g=game,p=g.player,s=nearby();
+  const g=game,p=g.player;
+  if(repeated&&p.repairAt>g.time)return;
+  const s=nearby();
   if(!s||repeated&&s.type!=="window")return;
   if(s.type==="door"&&spend(s.cost)){
     s.open=true;makePath();announce("Bulkhead unlocked");
     noise(960,.20,.27);tone(140,57,.43,.17);
   }
-  if(s.type==="window"){
+  if(s.type==="window"&&p.repairAt<=g.time){
+    p.repairAt=g.time+.42;
     s.boards++;
-    earn(15);
+    if(g.repairCredits<60){g.repairCredits+=15;earn(15);}
     noise(530,.085,.21);
     if(s.boards===3)announce("Barricade repaired");
   }
@@ -782,7 +801,10 @@ function interact(repeated=false){
     if(g.box.prize){
       equip(g.box.prize);
       g.box.prize=null;g.box.until=0;
-    }else if(g.box.until<=g.time&&spend(BOX_PRICE)){
+    }else if(g.box.until<=g.time){
+      const price=boxPrice(g);
+      if(!spend(price))return;
+      g.box.paid=price;
       g.box.until=g.time+13;g.box.ready=g.time+1.55;g.box.rolls++;
       tone(310,640,.42,.13);tone(420,530,.42,.11,"triangle",.15);
     }
@@ -794,7 +816,7 @@ function boxTick(){
     b.ready=0;
     if(b.rolls%5===0){
       b.slot=(b.slot+1)%g.map.boxes.length;b.until=0;
-      g.points+=BOX_PRICE;
+      g.points+=b.paid;
       announce("Mystery box relocated · roll refunded. Check the sector map.",4);
       tone(385,68,.7,.17,"sawtooth");
       return;
@@ -872,7 +894,6 @@ function update(dt){
   const sliding=g.time<p.slideUntil;
   p.slideAmount+=((sliding?1:0)-p.slideAmount)*(1-Math.exp(-dt*20));
   const fromX=p.x,fromZ=p.z;
-  p.motion=sliding?.25:Math.min(1,inputLength);
   if(sliding){
     const distance=(2.8+7*(p.slideUntil-g.time))*dt*terrainSpeed;
     const {x,z}=p;
@@ -893,6 +914,7 @@ function update(dt){
     gun.ammo+=amount;gun.stock-=amount;p.reload=0;noise(2250,.075,.12);
   }
   if(mouseFire||touch.shoot||held("fire"))fire();
+  if(held("use"))interact(true);
   if(!g.path||g.pathCell!==placedMapIndex(p.x,p.z))makePath();
   boxTick();
   tickTraps();
@@ -905,11 +927,13 @@ function update(dt){
     if(gap(item,p)<.62){pickup(item);return false;}
     return true;
   });
-  if(g.particles.length)g.particles=g.particles.filter(item=>{
+  let activeParticles=0;
+  for(const item of g.particles){
     item.life-=dt;
     item.x+=item.vx*dt;item.y+=item.vy*dt;item.z+=item.vz*dt;item.vy-=dt*4.8;
-    return item.life>0&&item.y>0;
-  });
+    if(item.life>0&&item.y>0)g.particles[activeParticles++]=item;
+  }
+  g.particles.length=activeParticles;
 }
 function refreshHud(){
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
@@ -936,7 +960,7 @@ function refreshHud(){
   $("reserve").textContent=def.shape==="blade"?(p.cool>g.time?"Swinging":"Ready"):gun.stock;
   $("inventory").textContent="Shock "+p.charges+" · "+p.loadout.map((item,slot)=>
     key(Object.keys(SLOTS)[slot])+": "+(item?WEAPONS[item.id].name:"Empty")).join(" · ");
-  $("effects").textContent=[...Object.keys(p.perks).map(k=>PERKS[k].name),g.boosts.double>g.time?"2× credits":"",g.boosts.impact>g.time?"Overcharge":""].filter(Boolean).join(" · ");
+  $("effects").textContent=[...Object.keys(p.perks).map(k=>PERKS[k].name),g.boosts.double>g.time?"2× credits":"",g.boosts.impact>g.time?"Overcharge":"",g.boosts.sale>g.time?"Box Rush "+Math.ceil(g.boosts.sale-g.time)+"s":""].filter(Boolean).join(" · ");
   const target=nearby();
   $("prompt").textContent=target?(mediaTouch()?"":"["+displayKey(keyBindings.use)+"]  ")+label(target):"";
   updateBoxMarker(target);
@@ -972,7 +996,7 @@ const helpRows = () => [
   ["Mouse","Move the mouse to look. Left-click to fire or hold right-click to aim."],
   [key("reload")+" / "+key("swap"),"Reload / swap firearms"],
   [[key("primary"),key("sidearm"),key("knife")].join(" / "),"Select primary, sidearm, or knife"],
-  [key("use")+" / "+key("melee"),"Use, buy, or repair / melee"],
+  [key("use")+" / "+key("melee"),"Use or buy. Hold to repair barricades. Melee kills earn extra credits."],
   [key("shock")+" / "+key("map"),"Shock charge / sector map"],
   ["Esc","Pause and release the mouse. Resume to capture it again."],
   ["Touch","Use the stick to move and drag the scene to look. Use the on-screen actions."]
@@ -1136,6 +1160,11 @@ function pause(type="pause"){
 }
 function resume(){
   if(!game||game.ended)return;
+  if(renderer.gl.isContextLost()){
+    announce("Waiting for graphics recovery");
+    refreshHud();
+    return;
+  }
   if(releasePending&&mouseLocked())return;
   releasePending=false;
   logEvent("resume");
@@ -1290,7 +1319,7 @@ document.addEventListener("keydown",e=>{
   const action=Object.keys(controls).find(id=>keyBindings[id]===e.code);
   if(action||["ArrowUp","ArrowDown","Digit1","Digit2"].includes(e.code))e.preventDefault();
   keys.add(e.code);
-  if(e.repeat&&action!=="use")return;
+  if(e.repeat)return;
   if(action==="jump")game.player.jumpRequested=true;
   if(action==="slide")game.player.slideRequested=true;
   if(action==="reload")reload();
@@ -1298,7 +1327,7 @@ document.addEventListener("keydown",e=>{
   if(Object.prototype.hasOwnProperty.call(SLOTS,action))selectSlot(SLOTS[action]);
   if(action==="melee")melee();
   if(action==="shock")discharge();
-  if(action==="use")interact(e.repeat);
+  if(action==="use")interact();
   if(action==="map")pause("map");
 });
 document.addEventListener("keyup",e=>keys.delete(e.code));
@@ -1454,7 +1483,7 @@ function stopFrame(){
 }
 function resetFramePacing(resetResolution=false){
   stopFrame();
-  frameTime=0;renderTime=0;hudTime=0;sampleStart=null;
+  frameTime=null;simulationDebt=0;renderTime=0;hudTime=0;sampleStart=null;
   drawnFrames=0;
   refreshInterval=0;recoverySamples=0;
   if(resetResolution){resolutionStep=0;drawCost=0;}
@@ -1516,12 +1545,15 @@ function refreshEstimate(elapsed){
 function frame(now){
   frameHandle=null;
   if(!gameplay())return;
-  const elapsed=now-(frameTime||now);
-  const dt=Math.min(.055,elapsed/1000);
+  const elapsed=Math.max(0,now-(frameTime??now));
   refreshEstimate(elapsed);
   frameTime=now;
-  const steps=Math.max(1,Math.ceil(dt/.024));
-  for(let i=0;i<steps&&!game.ended;i++)update(dt/steps);
+  // Keep simulation work bounded even when rendering or polling the GPU uncapped.
+  simulationDebt=Math.min(.1,simulationDebt+elapsed/1000);
+  while(simulationDebt>=SIMULATION_STEP&&!game.ended){
+    simulationDebt-=SIMULATION_STEP;
+    update(SIMULATION_STEP);
+  }
   if(game.ended)return;
   const tolerance=settings.vsync?.8:.2;
   const frames=sessionLog&&!sessionLog.endedAt?sessionLog.frames:null;

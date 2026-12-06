@@ -25,7 +25,7 @@ const WALL_STOCK = [
   ["beacon",1250],["sledge",1350],["breach",1500],["north",1650],["sentinel",1900],["longshot",2200],["bulwark",2450]
 ];
 const BOX_POOL = ["marlin","tern","breach","spur","switch","spark","tide","beacon","sledge","north","sentinel","longshot","bulwark","chain","chain","arc","cinder"];
-const DROP_COLORS={ammo:[.43,.90,.55],double:[.97,.58,.24],impact:[.22,.81,.84],surge:[.92,.36,.33],repair:[.86,.76,.42]};
+const DROP_COLORS={ammo:[.43,.90,.55],double:[.97,.58,.24],impact:[.22,.81,.84],surge:[.92,.36,.33],repair:[.86,.76,.42],sale:[.82,.47,.94]};
 const TRAP_PRICE=1250;
 const REVIVE_PRICE=500;
 const BOX_PRICE=900;

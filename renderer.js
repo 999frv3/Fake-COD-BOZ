@@ -548,9 +548,6 @@ class ImagePass {
     this.quad=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,this.quad);
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-    this.target=gl.createFramebuffer();
-    this.color=gl.createTexture();
-    this.depth=gl.createRenderbuffer();
     this.width=0;
     this.height=0;
     this.samples=0;
@@ -563,13 +560,18 @@ class ImagePass {
       const depth=Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,gl.SAMPLES));
       this.sampleCounts=color.filter(value=>value>1&&depth.includes(value));
     }
-    return Math.max(0,...this.sampleCounts.filter(value=>value<=requested));
+    let samples=0;
+    for(const count of this.sampleCounts)if(count<=requested&&count>samples)samples=count;
+    return samples;
   }
   drawTarget(){return this.samples?this.msTarget:this.target;}
   begin(width,height,samples=0){
     const gl=this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER,this.target);
     if(this.width!==width||this.height!==height){
+      this.target??=gl.createFramebuffer();
+      this.color??=gl.createTexture();
+      this.depth??=gl.createRenderbuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,this.target);
       gl.bindTexture(gl.TEXTURE_2D,this.color);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -584,7 +586,7 @@ class ImagePass {
       this.width=width;
       this.height=height;
     }
-    if(samples&&(this.samples!==samples||this.msWidth!==width||this.msHeight!==height)){
+    if(samples&&(this.msSamples!==samples||this.msWidth!==width||this.msHeight!==height)){
       this.msTarget??=gl.createFramebuffer();
       this.msColor??=gl.createRenderbuffer();
       this.msDepth??=gl.createRenderbuffer();
@@ -596,12 +598,31 @@ class ImagePass {
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER,samples,gl.DEPTH_COMPONENT16,width,height);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,this.msDepth);
       this.msReady=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
-      this.msWidth=width;this.msHeight=height;
+      this.msWidth=width;this.msHeight=height;this.msSamples=samples;
     }
     this.samples=samples;
     const ready=this.ready&&(!samples||this.msReady);
     gl.bindFramebuffer(gl.FRAMEBUFFER,ready?this.drawTarget():null);
     return ready;
+  }
+  releaseMultisample(){
+    if(!this.msTarget)return;
+    const gl=this.gl;
+    gl.deleteFramebuffer(this.msTarget);
+    gl.deleteRenderbuffer(this.msColor);
+    gl.deleteRenderbuffer(this.msDepth);
+    this.msTarget=this.msColor=this.msDepth=null;
+    this.msSamples=this.samples=0;
+  }
+  releaseTargets(){
+    this.releaseMultisample();
+    if(!this.target)return;
+    const gl=this.gl;
+    gl.deleteFramebuffer(this.target);
+    gl.deleteTexture(this.color);
+    gl.deleteRenderbuffer(this.depth);
+    this.target=this.color=this.depth=null;
+    this.width=this.height=0;
   }
   resolve(){
     const gl=this.gl;
@@ -1110,6 +1131,7 @@ class Renderer {
       try{
         this.post??=new ImagePass(gl,this.multisample);
         const samples=this.post.availableSamples(mode.samples);
+        if(!samples)this.post.releaseMultisample();
         if(!fsr&&mode.samples&&!samples){
           const fallback=mode.samples>2?AA_MODES.ssaa4:AA_MODES.ssaa2;
           mode={...fallback,edge:mode.edge};
@@ -1121,10 +1143,8 @@ class Renderer {
         usePost=this.post.begin(sceneWidth,sceneHeight,samples);
         if(!usePost&&samples&&fsr)usePost=this.post.begin(sceneWidth,sceneHeight);
         if(!usePost&&samples&&!fsr){
-          mode={...AA_MODES.ssaa2,edge:mode.edge};
-          const fallbackScale=Math.min(Math.SQRT2,Math.sqrt(3300000/(sceneWidth*sceneHeight)),2300/Math.max(sceneWidth,sceneHeight));
-          sceneWidth=Math.max(2,Math.round(sceneWidth*fallbackScale));
-          sceneHeight=Math.max(2,Math.round(sceneHeight*fallbackScale));
+          // Keep the single-sample target size stable when the MSAA allocation fails.
+          mode=AA_MODES.fxaa;
           usePost=this.post.begin(sceneWidth,sceneHeight);
         }
       }catch(err){
@@ -1137,7 +1157,10 @@ class Renderer {
       this.disableFsr(new Error("FSR 1 input framebuffer is unavailable"));
       return this.resize(quality,adaptiveScale,options);
     }
-    if(!usePost){sceneWidth=screenWidth;sceneHeight=screenHeight;}
+    if(!usePost){
+      this.post?.releaseTargets();
+      sceneWidth=screenWidth;sceneHeight=screenHeight;
+    }
     if(canvas.width!==screenWidth||canvas.height!==screenHeight){
       canvas.width=screenWidth;
       canvas.height=screenHeight;
@@ -1497,7 +1520,7 @@ class Renderer {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
-  actors(state){
+  actors(state,eye,fov){
     const g=this.actorGeometry.reset(),{map,player}=state;
     const forwardX=Math.sin(player.yaw),forwardZ=Math.cos(player.yaw);
     const inView=(x,z)=>((x-player.x)*forwardX+(z-player.z)*forwardZ)>-1.5;
@@ -1552,10 +1575,23 @@ class Renderer {
         if(this.detail>0)g.box(x,.12+Math.sin(state.time*18+i)*.09,.18,.039,.042,.062,BLUE,SURFACE.light);
       }
     }
+    const horizontal=Math.tan(fov*.5)*this.aspect;
+    const vertical=Math.tan(fov*.5);
+    const pitchCos=Math.cos(player.pitch),pitchSin=Math.sin(player.pitch);
+    // Bound the animated limbs as well as the body before tessellating a zombie.
+    const radius=1.6;
+    const horizontalMargin=radius*Math.hypot(1,horizontal);
+    const verticalMargin=radius*Math.hypot(1,vertical);
     for(const enemy of state.enemies){
-      if(inView(enemy.x,enemy.z)&&gap(enemy,player)<=32){
-        drawZombie(g,enemy,state.time,this.detail);
-      }
+      const dx=enemy.x-player.x,dz=enemy.z-player.z,dy=1.05-eye;
+      if(dx*dx+dz*dz>32*32)continue;
+      const forward=dx*forwardX+dz*forwardZ;
+      const depth=forward*pitchCos+dy*pitchSin;
+      if(depth < -radius)continue;
+      const side=dx*forwardZ-dz*forwardX;
+      const up=dy*pitchCos-forward*pitchSin;
+      if(Math.abs(side)>depth*horizontal+horizontalMargin||Math.abs(up)>depth*vertical+verticalMargin)continue;
+      drawZombie(g,enemy,state.time,this.detail);
     }
     for(const item of state.drops){
       if(!inView(item.x,item.z))continue;
@@ -1747,11 +1783,12 @@ class Renderer {
     gl.uniform1f(this.uniform.materialDetail,[.84,.95,1,1.09][this.detail]);
     gl.uniform2f(this.uniform.jitter,temporal.x,temporal.y);
     const fov=worldFov(state);
-    this.view([p.x,playerEyeHeight(p)+bob,p.z],p.yaw,p.pitch,fov,fog,flash);
+    const eye=playerEyeHeight(p)+bob;
+    this.view([p.x,eye,p.z],p.yaw,p.pitch,fov,fog,flash);
     this.rayReflections(state,options.rt==="high");
     gl.uniform1f(this.uniform.lamp,this.detail>0?1:.75);
     this.draw(this.staticBuffer,this.staticCount);
-    const actors=this.actors(state);
+    const actors=this.actors(state,eye,fov);
     if(!optic&&(p.pitch<-.34||p.slideAmount>.20))this.playerLegs(actors,p);
     this.draw(this.dynamicBuffer,this.upload(this.dynamicBuffer,actors,gl.DYNAMIC_DRAW));
     this.drawEffects(state,options);
