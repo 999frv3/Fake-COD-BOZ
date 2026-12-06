@@ -1017,6 +1017,7 @@ class Renderer {
     this.gunBuffer=gl.createBuffer();
     this.shadowBuffer=gl.createBuffer();
     this.propShadowBuffer=gl.createBuffer();
+    this.glassBuffer=gl.createBuffer();
     this.beamBuffers=[gl.createBuffer(),gl.createBuffer()];
     this.effectGeometry=new Geometry();
     this.staticCount=0;
@@ -1354,6 +1355,7 @@ class Renderer {
       g.transform(x,0,z,angle);
       drawLandmark(g,type,spec,tall,detail);
     }
+    const glass=new Geometry();
     for(const station of map.stations){
       const {type,id}=station;
       g.transform(station.x,0,station.z,station.angle);
@@ -1387,24 +1389,57 @@ class Renderer {
         }
       }
       if(type==="gum"){
-        const mint=[.24,.67,.49],copper=[.75,.39,.20];
-        g.form(0,.48,0,.66,.95,.59,COAL,SURFACE.paint,.85);
-        g.form(0,.70,0,.61,.55,.54,mint,SURFACE.paint,.95);
-        g.form(0,1.20,0,.56,.55,.52,mul(mint,.53),SURFACE.metal,1);
-        g.form(0,1.50,0,.59,.096,.56,copper,SURFACE.paint,1);
-        g.box(0,.57,.284,.27,.17,.03,COAL,SURFACE.metal);
-        g.box(0,.57,-.284,.27,.17,.03,COAL,SURFACE.metal);
+        const enamel=[.22,.51,.41], brass=[.68,.44,.23], chrome=[.56,.63,.61];
+        g.form(0,.45,0,.65,.90,.58,enamel,SURFACE.paint,.88);
+        g.form(0,.91,0,.63,.10,.56,brass,SURFACE.metal,.94);
+        g.form(0,1.47,0,.63,.10,.56,enamel,SURFACE.paint,.94);
+        g.form(0,1.53,0,.46,.06,.40,brass,SURFACE.metal,.82);
+        for(const x of [-.275,.275])for(const z of [-.24,.24]){
+          g.box(x,1.19,z,.027,.47,.027,chrome,SURFACE.metal);
+        }
         for(const side of [-1,1]){
-          g.box(0,1.21,side*.261,.39,.30,.022,COAL,SURFACE.paint);
-          for(let i=0;i<6;i++){
-            const candy=[mint,[.90,.43,.28],[.72,.46,.90]][i%3];
-            g.form(((i%3)-1)*.106,1.14+Math.floor(i/3)*.12,side*.282,.078,.078,.041,candy,SURFACE.light,.87);
+          g.box(0,.62,side*.285,.29,.23,.033,brass,SURFACE.metal);
+          g.box(0,.58,side*.307,.19,.098,.025,COAL,SURFACE.paint);
+          g.box(.17,.74,side*.299,.075,.052,.045,chrome,SURFACE.metal);
+        }
+        const candy=[[.94,.24,.33],[.98,.69,.23],[.41,.84,.55],[.42,.66,.96],[.86,.59,.94]];
+        const rim=pipeRing(10);
+        for(let layer=0;layer<3;layer++){
+          for(let n=0;n<(layer===2?5:9);n++){
+            const radius=.061, cx=(n%3-1)*.146+(layer===1?.035:0);
+            const cz=(Math.floor(n/3)-1)*.142+(layer===2?.037:0);
+            const cy=1.012+layer*.117+(n%3)*.008;
+            const color=candy[(n+layer*2)%candy.length];
+            const point=(ring,j)=>{
+              const lat=ring*Math.PI/6;
+              const [x,z]=rim[j%rim.length];
+              return [cx+radius*Math.sin(lat)*x,cy+radius*Math.cos(lat),cz+radius*Math.sin(lat)*z];
+            };
+            for(let ring=0;ring<6;ring++)for(let j=0;j<rim.length;j++){
+              const a=point(ring,j),b=point(ring+1,j),c=point(ring+1,j+1),d=point(ring,j+1);
+              const shine=.59+(6-ring)*.062+Math.max(0,rim[j][0])*.17;
+              g.face(a,b,c,d,mul(color,shine),SURFACE.light);
+            }
           }
+        }
+        glass.transform(station.x,0,station.z,station.angle);
+        const corners=[[-.273,-.238],[.273,-.238],[.273,.238],[-.273,.238]];
+        const glaze=[.64,.85,.88],reflection=[.87,.97,1];
+        for(let i=0;i<corners.length;i++){
+          const [ax,az]=corners[i],[bx,bz]=corners[(i+1)%corners.length];
+          const a=[ax,.957,az],b=[bx,.957,bz],c=[bx,1.423,bz],d=[ax,1.423,az];
+          glass.translucent(a,b,c,glaze,.105,.085,.045);
+          glass.translucent(a,c,d,glaze,.105,.045,.095);
+          const edge=(u,y)=>[ax+(bx-ax)*u,y,az+(bz-az)*u];
+          const p=edge(.12,1.02),q=edge(.174,1.14),r=edge(.31,1.405),t=edge(.258,1.405);
+          glass.translucent(p,q,r,reflection,.025,.085,.17);
+          glass.translucent(p,r,t,reflection,.025,.17,.15);
         }
       }
       if(type==="box")g.form(0,.046,0,1.06,.092,.77,STEEL,SURFACE.metal,1);
     }
     this.staticCount=this.upload(this.staticBuffer,g,this.gl.STATIC_DRAW);
+    this.glassCount=this.upload(this.glassBuffer,glass,this.gl.STATIC_DRAW);
     this.buildEffects(map,tall);
   }
   buildEffects(map,tall){
@@ -1759,6 +1794,14 @@ class Renderer {
     if(!optic&&(p.pitch<-.34||p.slideAmount>.20))this.playerLegs(actors,p);
     this.draw(this.dynamicBuffer,this.upload(this.dynamicBuffer,actors,gl.DYNAMIC_DRAW));
     this.drawEffects(state,options);
+    if(this.glassCount){
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      this.draw(this.glassBuffer,this.glassCount);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.uniform1f(this.uniform.rayMode,0);
     this.view([0,0,0],0,0,1.26,[.07,.065,.058],flash);
