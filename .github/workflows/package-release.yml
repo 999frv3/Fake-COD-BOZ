@@ -1,0 +1,65 @@
+name: Package CAL:BAZ 1.1.1
+on:
+  push:
+    branches: [release-build-v1.1.1]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 1455ce57a73a9f84362393321f3db6e44ac6d6a3
+          persist-credentials: false
+      - name: Package and check all four builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          output="$GITHUB_WORKSPACE/release"
+          mkdir -p "$output" "$work/signer"
+          signer_archive="$work/signer.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 'https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz' -o "$signer_archive"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $signer_archive" | sha256sum --check
+          tar -xf "$signer_archive" -C "$work/signer" --strip-components=1
+          pack() {
+            local platform="$1" label="$2" checksum="$3"
+            local runtime="electron-v45.6.1-$platform.zip"
+            local folder="$work/$label"
+            local app="$folder/resources/app"
+            mkdir "$folder"
+            curl --fail --silent --show-error --location --retry 3 "https://github.com/electron/electron/releases/download/v45.6.1/$runtime" -o "$work/$runtime"
+            echo "$checksum  $work/$runtime" | sha256sum --check
+            unzip -q "$work/$runtime" -d "$folder"
+            case "$platform" in
+              linux-*) mv "$folder/electron" "$folder/last-signal" ;;
+              win32-*) mv "$folder/electron.exe" "$folder/Last Signal.exe" ;;
+              darwin-*)
+                mv "$folder/Electron.app" "$folder/Last Signal.app"
+                app="$folder/Last Signal.app/Contents/Resources/app"
+                ;;
+            esac
+            mkdir -p "$app/dist"
+            cp desktop/{main.cjs,package.json} "$app/"
+            cp {index.html,style.css,data.js,game.js,renderer.js,fsr1.js,fsr1-LICENSE.txt,barlow-OFL.txt} *.webp *.woff2 "$app/dist/"
+            cp -R arenas "$app/dist/"
+            if [[ "$platform" == darwin-* ]]; then
+              "$work/signer/rcodesign" sign "$folder/Last Signal.app"
+            fi
+            (cd "$work" && zip -q -1 -ry "$output/$label.zip" "$label")
+            unzip -qt "$output/$label.zip"
+            unzip -p "$output/$label.zip" '*/app/dist/game.js' | cmp game.js -
+          }
+          pack linux-x64 CAL-BAZ-Linux-x64 c0970f342bf3d1483195437015f1bb0d319478f6c3d210d538ed21e4222f6a3c
+          pack win32-x64 CAL-BAZ-Windows-x64 e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d
+          pack darwin-arm64 CAL-BAZ-macOS-arm64 dc75a922132e76691ab5fbbbd35c57faf0f584752ceb047cdb1cd207b3711eec
+          pack darwin-x64 CAL-BAZ-macOS-x64 038b5d278513e9044f99d6848cb6fbe1fdf86665fc6ac620e4f08e8956130352
+          (cd "$output" && sha256sum CAL-BAZ-*.zip > CAL-BAZ-SHA256SUMS.txt)
+      - name: Attach ZIPs and publish the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v1.1.1 release/CAL-BAZ-{Windows-x64.zip,Linux-x64.zip,macOS-arm64.zip,macOS-x64.zip,SHA256SUMS.txt}
+          gh release edit v1.1.1 --draft=false --latest
