@@ -20,7 +20,7 @@ const controls = {
   forward:["Move forward","KeyW"], back:["Move backward","KeyS"], left:["Strafe left","KeyA"], right:["Strafe right","KeyD"],
   sprint:["Sprint","ShiftLeft"], jump:["Jump","Space"], slide:["Slide","KeyC"], fire:["Fire (keyboard)","KeyX"], aim:["Aim (keyboard)","KeyZ"],
   use:["Use / buy / repair","KeyE"], reload:["Reload","KeyR"], swap:["Swap weapons","KeyQ"],
-  primary:["Primary slot","Digit1"], sidearm:["Sidearm slot","Digit2"], knife:["Knife slot","Digit3"],
+  primary:["Primary slot","Digit1"], sidearm:["Secondary slot","Digit2"], knife:["Knife slot","Digit3"],
   melee:["Quick melee","KeyF"], shock:["Shock charge","KeyG"], map:["Sector map","KeyM"],
   turnLeft:["Look left","ArrowLeft"], turnRight:["Look right","ArrowRight"],
   lookUp:["Look up","PageUp"], lookDown:["Look down","PageDown"]
@@ -701,14 +701,22 @@ function swap(){
   const slot=p.slot===SLOTS.primary||!p.loadout[SLOTS.primary]?SLOTS.sidearm:SLOTS.primary;
   selectSlot(slot);
 }
+function purchaseSlot(player,id){
+  const owned=player.loadout.findIndex(gun=>gun?.id===id);
+  if(owned>=0)return owned;
+  if(weaponSlot(id)===SLOTS.knife)return SLOTS.knife;
+  if(!player.loadout[SLOTS.primary])return SLOTS.primary;
+  if(!player.loadout[SLOTS.sidearm])return SLOTS.sidearm;
+  return player.slot===SLOTS.knife?SLOTS.primary:player.slot;
+}
 function equip(id){
-  const g=game,p=g.player,slot=weaponSlot(id);
+  const g=game,p=g.player,slot=purchaseSlot(p,id);
   const owned=p.loadout[slot];
   if(owned?.id===id)owned.stock=WEAPONS[id].reserve;
   else p.loadout[slot]=newGun(id);
   selectSlot(slot);
   p.reload=0;p.slashEnd=0;p.cool=g.time+.26;
-  announce(WEAPONS[id].name+" equipped");
+  announce(WEAPONS[id].name+" equipped · "+controls[Object.keys(SLOTS)[slot]][0]);
   chime();
 }
 function nearby(){
@@ -732,7 +740,7 @@ function label(s){
   if(s.type==="door")return "Open bulkhead · "+number(s.cost);
   if(s.type==="window")return "Repair barricade · "+s.boards+"/3";
   if(s.type==="wall"){
-    if(!p.loadout.some(x=>x?.id===s.id))return "Buy "+WEAPONS[s.id].name+" · "+number(s.cost);
+    if(!p.loadout.some(x=>x?.id===s.id))return "Buy "+WEAPONS[s.id].name+" · "+number(s.cost)+" · "+controls[Object.keys(SLOTS)[purchaseSlot(p,s.id)]][0];
     return weaponSlot(s.id)===SLOTS.knife?"Equip "+WEAPONS[s.id].name:
       "Buy "+WEAPONS[s.id].name+" ammo · "+number(Math.round(s.cost*.53));
   }
