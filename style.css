@@ -95,7 +95,7 @@ body[data-screen="game"] :is(#world,#vignette,#hud){display:block}
 #touch-ui{display:none}
 @media(pointer:coarse){#touch-ui{display:block}#stick{pointer-events:auto;touch-action:none;position:absolute;left:18px;bottom:116px;width:92px;height:92px;border:1px solid #ffe4c67a;background:#1c151458;border-radius:50%;display:grid;place-items:center}#stick span{width:35px;height:35px;background:#d68d6466;border:1px solid #dcb29d;border-radius:50%}.touch-actions{position:absolute;right:18px;bottom:115px;display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.touch-actions button{touch-action:none;font:700 .75rem var(--mono)}.prompt{bottom:40%}.hud-life,.hud-weapon{bottom:12px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}
-.sector-map{display:grid;grid-template-columns:repeat(21,1fr);max-width:340px;aspect-ratio:1;margin:0 auto;gap:1px;font:700 clamp(.45rem,2vw,.73rem)/1 var(--mono)}
+.sector-map{display:grid;grid-template-columns:repeat(var(--map-columns,21),1fr);max-width:340px;aspect-ratio:1;margin:0 auto;gap:1px;font:700 clamp(.45rem,2vw,.73rem)/1 var(--mono)}
 .sector-map span{display:grid;place-items:center;background:#15110f;min-width:0;min-height:0}
 .sector-map .tile{background:#413128}
 .sector-map .mark{background:#55392b;color:#ffd197}
@@ -215,3 +215,5 @@ body[data-screen="arenas"] .backdrop{
 
 #damage-direction{position:absolute;top:50%;left:50%;width:32vmin;height:32vmin;translate:-50% -50%;opacity:0;pointer-events:none}
 #damage-direction::before{content:"";position:absolute;top:0;left:50%;translate:-50% 0;width:30px;height:11px;background:#fc6245;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)}
+
+#multikill{position:absolute;top:35%;left:50%;transform:translateX(-50%);font:800 clamp(1.25rem,3.8vw,2.35rem)/1 var(--display);letter-spacing:.10em;color:#ffcf86;text-shadow:0 2px 8px #000,0 0 12px #652d0b;white-space:nowrap}

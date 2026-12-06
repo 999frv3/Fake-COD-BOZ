@@ -1386,6 +1386,22 @@ class Renderer {
           g.box(-.15,.88,-.344,.07,.045,.116,ORANGE,SURFACE.paint);
         }
       }
+      if(type==="gum"){
+        const mint=[.24,.67,.49],copper=[.75,.39,.20];
+        g.form(0,.48,0,.66,.95,.59,COAL,SURFACE.paint,.85);
+        g.form(0,.70,0,.61,.55,.54,mint,SURFACE.paint,.95);
+        g.form(0,1.20,0,.56,.55,.52,mul(mint,.53),SURFACE.metal,1);
+        g.form(0,1.50,0,.59,.096,.56,copper,SURFACE.paint,1);
+        g.box(0,.57,.284,.27,.17,.03,COAL,SURFACE.metal);
+        g.box(0,.57,-.284,.27,.17,.03,COAL,SURFACE.metal);
+        for(const side of [-1,1]){
+          g.box(0,1.21,side*.261,.39,.30,.022,COAL,SURFACE.paint);
+          for(let i=0;i<6;i++){
+            const candy=[mint,[.90,.43,.28],[.72,.46,.90]][i%3];
+            g.form(((i%3)-1)*.106,1.14+Math.floor(i/3)*.12,side*.282,.078,.078,.041,candy,SURFACE.light,.87);
+          }
+        }
+      }
       if(type==="box")g.form(0,.046,0,1.06,.092,.77,STEEL,SURFACE.metal,1);
     }
     this.staticCount=this.upload(this.staticBuffer,g,this.gl.STATIC_DRAW);

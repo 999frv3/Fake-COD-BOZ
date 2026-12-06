@@ -282,6 +282,7 @@ function start(spec=MAPS[chosen]){
   game={
     map,difficulty,time:0,round:0,stage:"prep",stageEnd:0,
     queued:0,waveSize:0,nextSpawn:0,path:null,pathCell:-1,aim:false,
+    gum:{id:null,until:0,round:0},combo:{count:0,last:-Infinity,until:0},
     kills:0,cleared:0,earned:0,points:difficulty.credits,repairCredits:0,
     enemies:[],drops:[],particles:[],power:false,box:{slot:0,rolls:0,until:0,ready:0,prize:null},
     alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0,sale:0},
@@ -317,6 +318,7 @@ function startRound(first=false){
   saveSession();
   g.stage="prep";
   g.repairCredits=0;
+  g.combo.count=0;g.combo.last=-Infinity;g.combo.until=0;
   g.stageEnd=g.time+(first?4:3);
   g.hunt=g.round%7===0;
   g.queued=5+Math.floor(g.round*1.17)+(g.round===50?8:0);
@@ -461,7 +463,7 @@ function hurt(amount,source){
   const g=game,p=g.player;
   if(g.time<p.invulnerable||g.time-p.lastHurt<.32)return;
   p.lastHurt=g.time;
-  p.hp=Math.max(0,p.hp-amount);
+  p.hp=Math.max(0,p.hp-amount*(activeGum(g)==="shell"?.7:1));
   p.hurt=g.time+.53;
   p.hitBearing=Math.atan2(source.x-p.x,source.z-p.z);
   noise(750,.15,.22);tone(85,45,.21,.18);
@@ -563,6 +565,10 @@ function kill(e,head,loot=true,meleeKill=false){
   const g=game,i=g.enemies.indexOf(e);
   if(i<0)return;
   g.enemies.splice(i,1);g.kills++;
+  const combo=g.combo;
+  combo.count=g.time-combo.last<=2?combo.count+1:1;
+  combo.last=g.time;
+  if(combo.count>=2)combo.until=g.time+1.6;
   combatCredits(e.kind==="brute"?250:meleeKill?150:head?130:100);
   particles(e.x,1,e.z,e.kind==="brute"?BLUE:RUST,e.kind==="brute"?12:7);
   if(loot&&g.drops.length<5&&(g.kills%14===0||e.kind==="brute"||Math.random()<.055)){
@@ -599,7 +605,7 @@ function pickup(item){
 function reload(){
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
   if(def.shape==="blade"||p.reload>g.time||gun.ammo===def.mag||!gun.stock)return;
-  p.reload=g.time+def.reload*(p.perks.hands?.65:1);
+  p.reload=g.time+def.reload*(p.perks.hands||activeGum(g)==="hands"?.65:1);
   noise(1600,.10,.13);tone(125,72,.15,.08);
 }
 function hitTest(yaw,pitch,max){
@@ -730,6 +736,7 @@ function label(s){
     return weaponSlot(s.id)===SLOTS.knife?"Equip "+WEAPONS[s.id].name:
       "Buy "+WEAPONS[s.id].name+" ammo · "+number(Math.round(s.cost*.53));
   }
+  if(s.type==="gum")return g.gum.round===g.round?"Gum Machine · returns next round":"Gum Machine · "+number(GUM_PRICE);
   if(s.type==="power")return g.power?"Power online":"Restore station power";
   if(s.type==="perk"){
     const status=p.perks[s.id]?"Active":s.id==="recovery"&&p.revives>=3?"Sold out":g.power||s.id==="recovery"?number(PERKS[s.id].price):"Restore power";
@@ -745,6 +752,7 @@ function label(s){
   return !g.power?"Reforge bench · Restore power":gun.level===3?(weaponSlot(gun.id)===SLOTS.knife?"Knife fully reforged":"Resupply "+WEAPONS[gun.id].name+" · 800"):"Reforge "+WEAPONS[gun.id].name+" · "+number(upgradePrice(gun));
 }
 function upgradePrice(gun){return [3500,4900,6500][gun.level];}
+function activeGum(state){return state.gum.until>state.time?state.gum.id:null;}
 function boxPrice(state){return state.boosts.sale>state.time?100:BOX_PRICE;}
 function interact(repeated=false){
   const g=game,p=g.player;
@@ -761,6 +769,13 @@ function interact(repeated=false){
     if(g.repairCredits<60){g.repairCredits+=15;earn(15);}
     noise(530,.085,.21);
     if(s.boards===3)announce("Barricade repaired");
+  }
+  if(s.type==="gum"&&g.gum.round!==g.round&&spend(GUM_PRICE)){
+    const choices=Object.keys(GUMS);
+    const id=choices[Math.floor(Math.random()*choices.length)];
+    g.gum={id,until:g.time+GUM_DURATION,round:g.round};
+    announce(GUMS[id].name+" · "+GUMS[id].info+" for "+GUM_DURATION+"s",4);
+    chime();
   }
   if(s.type==="power"&&!g.power){
     g.power=true;
@@ -859,11 +874,14 @@ function updateBoxMarker(target){
     marker.textContent=g.box.prize?"BOX REWARD":"MYSTERY BOX";
   }
 }
+function updateAim(){
+  game.aim=WEAPONS[current().id].shape!=="blade"&&(mouseAim||touch.aim||held("aim"));
+}
 function update(dt){
   if(dt<=0)return;
   const g=game,p=g.player;
   g.time+=dt;
-  g.aim=WEAPONS[current().id].shape!=="blade"&&(mouseAim||touch.aim||held("aim"));
+  updateAim();
   const turn=Number(held("turnRight"))-Number(held("turnLeft"));
   const tilt=Number(held("lookUp"))-Number(held("lookDown"));
   const edge=hoverPosition&&captureState==="blocked"
@@ -877,7 +895,7 @@ function update(dt){
   const force=Math.max(1,inputLength);
   const sprint=held("sprint")||keyBindings.sprint==="ShiftLeft"&&unassignedKey("ShiftRight");
   const terrainSpeed=TERRAIN[terrainAt(g.map,p.x,p.z)].speed||1;
-  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1)*terrainSpeed;
+  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1)*(activeGum(g)==="rush"?1.18:1)*terrainSpeed;
   const side=Math.cos(p.yaw),ahead=Math.sin(p.yaw);
   const moveX=ahead*forward+side*strafe,moveZ=side*forward-ahead*strafe;
   if(p.jumpRequested&&p.height===0&&g.time>=p.slideUntil)p.verticalSpeed=3.9;
@@ -946,6 +964,8 @@ function refreshHud(){
   $("health-fill").style.width=(p.hp/p.max*100)+"%";
   $("banner").textContent=g.bannerUntil>g.time?g.banner:"";
   $("alert").textContent=g.alertUntil>g.time?g.alert:"";
+  const {count,until}=g.combo;
+  $("multikill").textContent=until>g.time?(count===2?"DOUBLE KILL":count===3?"TRIPLE KILL":count+"× MULTI KILL"):"";
   $("hitmarker").style.opacity=p.hitmark>g.time?"1":"0";
   const direction=$("damage-direction");
   direction.style.opacity=String(clamp((p.hurt-g.time)*2.5,0,1));
@@ -961,7 +981,8 @@ function refreshHud(){
   $("reserve").textContent=def.shape==="blade"?(p.cool>g.time?"Swinging":"Ready"):gun.stock;
   $("inventory").textContent="Shock "+p.charges+" · "+p.loadout.map((item,slot)=>
     key(Object.keys(SLOTS)[slot])+": "+(item?WEAPONS[item.id].name:"Empty")).join(" · ");
-  $("effects").textContent=[...Object.keys(p.perks).map(k=>PERKS[k].name),g.boosts.double>g.time?"2× credits":"",g.boosts.impact>g.time?"Overcharge":"",g.boosts.sale>g.time?"Box Rush "+Math.ceil(g.boosts.sale-g.time)+"s":""].filter(Boolean).join(" · ");
+  const gum=activeGum(g);
+  $("effects").textContent=[gum?GUMS[gum].name+" "+Math.ceil(g.gum.until-g.time)+"s":"",...Object.keys(p.perks).map(k=>PERKS[k].name),g.boosts.double>g.time?"2× credits":"",g.boosts.impact>g.time?"Overcharge":"",g.boosts.sale>g.time?"Box Rush "+Math.ceil(g.boosts.sale-g.time)+"s":""].filter(Boolean).join(" · ");
   const target=nearby();
   $("prompt").textContent=target?(mediaTouch()?"":"["+displayKey(keyBindings.use)+"]  ")+label(target):"";
   updateBoxMarker(target);
@@ -1052,7 +1073,7 @@ function sectorOverview(){
   const {size,cells}=map;
   const seen=new Map();
   for(const s of map.stations){
-    const marks={box:"B",power:"P",perk:"+",upgrade:"R",wall:"W",trap:"T"};
+    const marks={box:"B",gum:"G",power:"P",perk:"+",upgrade:"R",wall:"W",trap:"T"};
     if(s.type!=="box"||s.slot===box.slot)seen.set(placedMapIndex(s.x,s.z),marks[s.type]);
   }
   for(const d of map.doors)if(!d.open)seen.set(placedMapIndex(d.x,d.z),"D");
@@ -1064,7 +1085,7 @@ function sectorOverview(){
     const terrainClass=ground==="shallows"?" flooded":ground==="grate"?" grated":TERRAIN[ground]?.outdoor?" outdoors":"";
     grid+='<span class="'+(cells[i]?'tile':'')+terrainClass+(mark?' mark':'')+'">'+mark+'</span>';
   }
-  return '<div class="sector-map" aria-hidden="true">'+grid+'</div><p class="map-legend">@ You · D Bulkhead · W Wall weapon · B Mystery box · P Power · + Perk · R Reforge · T Trap</p><p class="map-legend terrain-legend"><span>Open air</span><span>Water</span><span>Grating</span></p>';
+  return '<div class="sector-map" style="--map-columns:'+(size-2)+'" aria-hidden="true">'+grid+'</div><p class="map-legend">@ You · D Bulkhead · W Wall weapon · B Current mystery box · G Gum Machine · P Power · + Perk · R Reforge · T Trap</p><p class="map-legend terrain-legend"><span>Open air</span><span>Water</span><span>Grating</span></p>';
 }
 function showMenu(type){
   if(!menu)previousFocus=document.activeElement;
@@ -1340,16 +1361,22 @@ function look(dx,dy,multiplier=1){
 }
 canvas.addEventListener("contextmenu",e=>e.preventDefault());
 canvas.addEventListener("pointerdown",e=>{
-  if(!gameplay())return;
-  if(e.pointerType==="touch"){
-    touch.look={id:e.pointerId,x:e.clientX,y:e.clientY};
-    canvas.setPointerCapture(e.pointerId);
-    return;
+  if(!gameplay()||e.pointerType!=="touch")return;
+  e.preventDefault();
+  touch.look={id:e.pointerId,x:e.clientX,y:e.clientY};
+  canvas.setPointerCapture(e.pointerId);
+});
+// Mouse events report each button change, including a second button pressed while aiming.
+canvas.addEventListener("mousedown",e=>{
+  if(!gameplay()||e.sourceCapabilities?.firesTouchEvents)return;
+  if(e.button===2){
+    mouseAim=true;
+    updateAim();
   }
-  if(e.button===2){mouseAim=true;return;}
   if(e.button===0){
     if(!mouseLocked()&&captureState!=="blocked"){captureLook(true);return;}
     mouseFire=true;
+    updateAim();
     fire();
   }
 });
@@ -1372,10 +1399,13 @@ document.addEventListener("mousemove",e=>{
   if(hoverPosition)look(e.clientX-hoverPosition.x,e.clientY-hoverPosition.y);
   hoverPosition={x:e.clientX,y:e.clientY};
 });
-document.addEventListener("pointerup",e=>{
-  if(e.pointerType==="touch")return;
+document.addEventListener("mouseup",e=>{
+  if(e.sourceCapabilities?.firesTouchEvents)return;
   if(e.button===0)mouseFire=false;
-  if(e.button===2)mouseAim=false;
+  if(e.button===2){
+    mouseAim=false;
+    if(gameplay())updateAim();
+  }
 });
 document.addEventListener("pointerlockchange",()=>{
   const locked=mouseLocked();
