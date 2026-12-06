@@ -1775,7 +1775,7 @@ class Renderer {
     return g;
   }
   drawWeapon(state,optic){
-    if(state.player.lethalEquipped){
+    if(state.player.lethalEquipped&&!(state.player.slashEnd>state.time)){
       const id=state.player.lethalIndex;
       const throwProgress=animationProgress(state.time,state.player.thrownAt,.42,1);
       const sweep=Math.sin(Math.PI*throwProgress);

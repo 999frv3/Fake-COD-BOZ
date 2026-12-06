@@ -21,7 +21,7 @@ const controls = {
   sprint:["Sprint","ShiftLeft"], jump:["Jump","Space"], slide:["Slide","KeyC"], fire:["Fire (keyboard)","KeyX"], aim:["Aim (keyboard)","KeyZ"],
   use:["Use / buy / repair","KeyE"], reload:["Reload","KeyR"], swap:["Swap weapons","KeyQ"],
   primary:["Primary slot","Digit1"], sidearm:["Secondary slot","Digit2"], knife:["Knife slot","Digit3"], equipment:["Lethal equipment / cycle","Digit4"],
-  melee:["Quick melee","KeyF"], shock:["Shock charge","KeyG"], map:["Sector map","KeyM"],
+  melee:["Quick melee","KeyV"], shock:["Shock charge","KeyG"], map:["Sector map","KeyM"],
   turnLeft:["Look left","ArrowLeft"], turnRight:["Look right","ArrowRight"],
   lookUp:["Look up","PageUp"], lookDown:["Look down","PageDown"]
 };
@@ -33,6 +33,12 @@ const keyBindings={};
 const savedBindings=readLocal("last-signal-bindings",{});
 // Old saves used Space as the default keyboard fire key.
 if(!savedBindings.jump&&savedBindings.fire==="Space")delete savedBindings.fire;
+// Move the old default to V, swapping an existing V binding into its former key.
+if(savedBindings.melee==="KeyF"){
+  const conflict=Object.keys(controls).find(action=>savedBindings[action]==="KeyV");
+  if(conflict)savedBindings[conflict]="KeyF";
+  savedBindings.melee="KeyV";
+}
 const assigned=new Set();
 for(const action of Object.keys(controls)){
   const code=savedBindings[action];
