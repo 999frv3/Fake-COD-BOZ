@@ -96,6 +96,8 @@ const THROWABLES=[
   {name:"Frag Grenade", color:[.48,.56,.30], radius:2.65, damage:610, ticks:1},
   {name:"Arc Grenade", color:[.28,.79,.98], radius:3.2, damage:195, ticks:3}
 ];
+const MELEE_DURATION=.34;
+const MELEE_CONTACT=.12;
 const SLOTS={primary:0,sidearm:1,knife:2};
 function weaponSlot(id){
   const shape=WEAPONS[id].shape;

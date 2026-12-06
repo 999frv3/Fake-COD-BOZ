@@ -1708,11 +1708,17 @@ class Renderer {
     const repair=Math.sin(Math.PI*animationProgress(state.time,p.repairBegan,BOARD_PLACE_TIME,1));
     const bounce=(1-Math.cos(gait*2))*.5*(.018-run*.009)*stride+.14*repair;
     if(def.shape==="blade"){
-      const time=clamp((p.slashEnd-state.time||0)/.28,0,1);
-      const stroke=time>0?Math.sin(time*Math.PI):0;
-      g.transform((.205+swing+sliding*.06-stroke*.31)*Math.min(1,this.aspect),
-        -.19+stroke*.11-bounce-sliding*.085,.48+stroke*.11,-.43+stroke*.87+run*.25,
-        .14*run+.18*sliding,-.13*sliding);
+      const attacking=p.slashEnd>state.time;
+      const elapsed=MELEE_DURATION-(p.slashEnd-state.time);
+      const reach=attacking?clamp(Math.min(elapsed/MELEE_CONTACT,(MELEE_DURATION-elapsed)/(MELEE_DURATION-MELEE_CONTACT)),0,1):0;
+      const thrust=reach*reach*(3-2*reach);
+      if(attacking){
+        g.transform((.25-.18*thrust)*Math.min(1,this.aspect),-.37+.22*thrust,
+          .43+.29*thrust,-.25+.23*thrust,.21-.19*thrust,-.2+.18*thrust);
+      }else{
+        g.transform((.205+swing+sliding*.06)*Math.min(1,this.aspect),
+          -.19-bounce-sliding*.085,.48,-.43+run*.25,.14*run+.18*sliding,-.13*sliding);
+      }
       g.form(.072,-.111,-.127,.155,.145,.234,OPERATOR.coat,SURFACE.fabric,1.13);
       g.form(.016,-.038,-.066,.134,.133,.178,OPERATOR.glove,SURFACE.fabric,.94);
       const color=gun.level?mul(def.color,1+gun.level*.12):def.color;
@@ -1794,8 +1800,8 @@ class Renderer {
       this.draw(this.gunBuffer,this.weaponCount);
       return;
     }
-    if(optic&&optic!=="reflex")return;
     const p=state.player,slashing=p.slashEnd>state.time;
+    if(!slashing&&optic&&optic!=="reflex")return;
     const gun=slashing?p.loadout[SLOTS.knife]:p.loadout[p.slot];
     const moving=p.stride>.001||p.slideAmount>.001||p.runBlend>.001||p.reload>state.time||p.flash>state.time||slashing||state.time-p.repairBegan<BOARD_PLACE_TIME;
     const pose=moving?"":[gun.id,gun.level,optic,this.aspect].join("/");

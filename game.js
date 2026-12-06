@@ -743,9 +743,17 @@ function fire(){
 function melee(){
   const g=game,p=g.player,knife=p.loadout[SLOTS.knife];
   if(p.cool>g.time||!knife)return;
-  const def=WEAPONS[knife.id],level=[1,1.8,2.8,4.15][knife.level];
-  p.cool=g.time+def.rate;p.slashEnd=g.time+.28;p.reload=0;
+  p.cool=g.time+WEAPONS[knife.id].rate;
+  p.slashEnd=g.time+MELEE_DURATION;
+  p.slashHitAt=g.time+MELEE_CONTACT;
+  p.reload=p.flash=0;
+  $("hud").dataset.optic="";
   noise(590,.11,.15);
+}
+function meleeImpact(){
+  const g=game,p=g.player,knife=p.loadout[SLOTS.knife];
+  p.slashHitAt=0;
+  const def=WEAPONS[knife.id],level=[1,1.8,2.8,4.15][knife.level];
   const match=hitTest(p.yaw,p.pitch-.14,def.range)||hitTest(p.yaw,p.pitch,def.range);
   if(match){
     strike(match.e,(def.damage+Math.min(90,g.round*3))*level,false,true);
@@ -1033,6 +1041,13 @@ function update(dt){
   if(p.reload&&p.reload<=g.time){
     const gun=current(),amount=Math.min(WEAPONS[gun.id].mag-gun.ammo,gun.stock);
     gun.ammo+=amount;gun.stock-=amount;p.reload=0;noise(2250,.075,.12);
+  }
+  if(p.slashEnd){
+    if(p.slashHitAt&&g.time>=p.slashHitAt)meleeImpact();
+    if(g.time>=p.slashEnd){
+      p.slashEnd=0;
+      $("hud").dataset.optic=activeOptic(g);
+    }
   }
   if(mouseFire||touch.shoot||held("fire"))fire();
   if(held("use"))interact(true);
