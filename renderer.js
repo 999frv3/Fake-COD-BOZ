@@ -907,6 +907,83 @@ function bakeBounce(map,level){
   };
 }
 
+// The ray pass uses a conservative arena proxy. Walls and bulkheads come
+// from the collision grid, while the texture also carries lamp irradiance.
+function packRayGrid(map){
+  const {size,cells,spec,doorsAt}=map;
+  const pixels=new Uint8Array(size*size*4);
+  for(let z=0;z<size;z++)for(let x=0;x<size;x++){
+    const cell=z*size+x,index=cell*4;
+    pixels[index]=cells[cell]===0&&!map.voids.has(cell)?255:
+      cells[cell]===2&&!doorsAt[cell]?.open?128:0;
+    pixels[index+1]=TERRAIN[terrainAt(map,x+.5,z+.5)].outdoor?255:0;
+    let light=0,emissive=0;
+    for(const [lx,lz] of spec.lamps){
+      const distance=(lx-x-.5)**2+(lz-z-.5)**2;
+      light+=1/(1+distance*.55);
+      if(Math.floor(lx)===x&&Math.floor(lz)===z)emissive=255;
+    }
+    pixels[index+2]=Math.round(Math.min(1,light*.65)*255);
+    pixels[index+3]=emissive;
+  }
+  return pixels;
+}
+
+const RAY_RECONSTRUCTION = `
+  uniform sampler2D rayGrid;
+  uniform float rayGridSize,rayCeiling;
+  uniform vec3 rayWall,raySky;
+  vec3 traceRadiance(vec3 origin,vec3 direction){
+    vec2 stepDir=sign(direction.xz);
+    vec2 cell=floor(origin.xz);
+    vec2 travel=1.0/max(abs(direction.xz),vec2(.0001));
+    vec2 side=(mix(fract(origin.xz),1.0-fract(origin.xz),step(vec2(0.0),stepDir)))*travel;
+    float t=0.0;
+    float floorHit=direction.y<-.0001?-origin.y/direction.y:10000.0;
+    float ceilingHit=direction.y>.0001?(rayCeiling-origin.y)/direction.y:10000.0;
+    vec4 previous=vec4(0.0);
+    for(int hop=0;hop<14;hop++){
+      if(any(lessThan(cell,vec2(0.0)))||any(greaterThanEqual(cell,vec2(rayGridSize))))break;
+      vec4 info=texture(rayGrid,(cell+.5)/rayGridSize);
+      float y=origin.y+direction.y*t;
+      float wallHeight=info.r<.75?2.36:mix(rayCeiling,1.1,previous.g);
+      if(hop>0&&info.r>.25&&y>=0.0&&y<wallHeight){
+        vec3 wall=rayWall*(.25+previous.b*.68)*mix(vec3(.8),rayTint,.55);
+        return mix(wall,raySky,clamp(t*.045,0.0,.76));
+      }
+      float edge=min(side.x,side.y);
+      if(floorHit>t&&floorHit<=edge)
+        return rayWall*(.20+info.b*.38);
+      if(info.g<.5&&ceilingHit>t&&ceilingHit<=edge){
+        vec2 local=fract(origin.xz+direction.xz*ceilingHit)-.5;
+        float fixture=info.a*exp(-dot(local,local)*15.0);
+        return rayWall*(.27+info.b*.42)+rayTint*fixture*1.3;
+      }
+      if(edge>13.0||y>rayCeiling+.1&&direction.y>0.0)break;
+      previous=info;
+      if(side.x<side.y){t=side.x;side.x+=travel.x;cell.x+=stepDir.x;}
+      else{t=side.y;side.y+=travel.y;cell.y+=stepDir.y;}
+    }
+    return raySky;
+  }
+  vec3 reconstructedLight(vec3 normal,float roughness){
+    vec3 incoming=normalize(worldPoint-rayEye);
+    vec3 reflected=reflect(incoming,normal);
+    vec3 axis=abs(reflected.y)>.9?vec3(1,0,0):vec3(0,1,0);
+    vec3 tangent=normalize(cross(axis,reflected))*roughness;
+    vec3 bitangent=cross(reflected,tangent);
+    vec3 origin=worldPoint+normal*.024;
+    // Spatially integrate a roughness cone. No previous-frame color is sampled.
+    vec3 radiance=traceRadiance(origin,reflected)*.40;
+    radiance+=traceRadiance(origin,normalize(reflected+tangent))*.15;
+    radiance+=traceRadiance(origin,normalize(reflected-tangent))*.15;
+    radiance+=traceRadiance(origin,normalize(reflected+bitangent))*.15;
+    radiance+=traceRadiance(origin,normalize(reflected-bitangent))*.15;
+    float grazing=pow(1.0-clamp(dot(-incoming,normal),0.0,1.0),4.0);
+    return radiance*mix(.25,.85,grazing);
+  }
+`;
+
 function animationProgress(time,started,duration,fallback=0){
   return started===undefined?fallback:clamp((time-started)/duration,0,1);
 }
@@ -921,7 +998,7 @@ class Renderer {
     this.gl=gl;
     this.webgl2=Boolean(modern);
     this.multisample=Boolean(modern&&typeof gl.renderbufferStorageMultisample==="function");
-    const vertex=compile(gl,gl.VERTEX_SHADER,`
+    const vertexSource=`
       attribute vec3 position;
       attribute vec3 color;
       attribute float material;
@@ -937,8 +1014,8 @@ class Renderer {
         // Keep the whole outdoor enclosure within the ~113 unit far clip.
         gl_Position=vec4(rel.xy*zoom,rel.z*1.00075-.085,rel.z);
         shade=color;mat=material;viewPosition=rel;uv=texCoord;worldPoint=position;
-      }`);
-    const fragment=compile(gl,gl.FRAGMENT_SHADER,`
+      }`;
+    const fragmentSource=`
       precision mediump float;
       varying vec3 shade, viewPosition, worldPoint;
       varying vec2 uv;
@@ -952,6 +1029,9 @@ class Renderer {
         float lobe=max(dot(ray,normalize(delta)),0.0);
         return pow(lobe,32.0)/(1.0+dot(delta,delta)*.08);
       }
+      #ifdef RECONSTRUCT_RAYS
+      ${RAY_RECONSTRUCTION}
+      #endif
       void main() {
         float tile=floor(mat+.1);
         if(tile==10.0){
@@ -965,7 +1045,14 @@ class Renderer {
           float ripple=a*.5+b*.5;
           float reflection=pow(max(0.0,ripple),6.0)*.16;
           float mist=1.0-exp(-max(viewPosition.z,0.0)*.033);
-          gl_FragColor=vec4(mix(shade*(.94+.16*ripple)+vec3(.45,.58,.59)*reflection,fog,mist),1.0);
+          vec3 water=shade*(.94+.16*ripple)+vec3(.45,.58,.59)*reflection;
+          #ifdef RECONSTRUCT_RAYS
+          if(rayMode>.5&&viewPosition.z<16.0){
+            vec3 waterNormal=normalize(vec3(.10*cos(p.x*12.0+p.y*4.2-waterTime*2.1),1.0,.082*cos(p.y*16.0-p.x*3.4+waterTime*1.4)));
+            water+=reconstructedLight(waterNormal,.18)*.68*(1.0-smoothstep(11.0,16.0,viewPosition.z));
+          }
+          #endif
+          gl_FragColor=vec4(mix(water,fog,mist),1.0);
           return;
         }
         if(tile==8.0){
@@ -989,23 +1076,53 @@ class Renderer {
           float wet=max(tex.r-.49,0.0)*grazing*(.11+spill*.27);
           base+=wet*vec3(.93,.87,.75);
         }
+        #ifdef RECONSTRUCT_RAYS
+        vec3 faceNormal=cross(dFdx(worldPoint),dFdy(worldPoint));
+        if(rayMode>.5&&depth<16.0&&(tile==0.0||tile==2.0||tile==6.0)&&dot(faceNormal,faceNormal)>1e-14){
+          vec3 normal=normalize(faceNormal);
+          if(dot(normal,rayEye-worldPoint)<0.0)normal=-normal;
+          float polish=tile==0.0?.62:(tile==6.0?.43:mix(.19,.53,smoothstep(.34,.73,tex.r)));
+          base+=reconstructedLight(normal,mix(.28,.075,polish))*polish*(1.0-smoothstep(11.0,16.0,depth));
+        }
+        #else
         if(tile==2.0&&rayMode>.5){
           vec3 viewRay=normalize(worldPoint-rayEye);
           vec3 bounce=reflect(viewRay,vec3(0.0,1.0,0.0));
           float glint=reflection(bounce,rayLampA)+reflection(bounce,rayLampB);
           base+=rayTint*glint*mix(.07,.38,smoothstep(.34,.73,tex.r));
         }
+        #endif
         if(tile==3.0)base=shade;
         gl_FragColor=vec4(mix(base,fog,haze),1.0);
-      }`);
-    const p=this.program=gl.createProgram();
-    gl.attachShader(p,vertex);gl.attachShader(p,fragment);gl.linkProgram(p);
-    if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    gl.useProgram(p);
-    this.attr={};
-    this.uniform={};
-    ["position","color","material","texCoord"].forEach(k=>{this.attr[k]=gl.getAttribLocation(p,k);gl.enableVertexAttribArray(this.attr[k]);});
-    ["camera","right","up","forward","zoom","fog","flash","atlas","lamp","materialDetail","wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime"].forEach(k=>this.uniform[k]=gl.getUniformLocation(p,k));
+      }`;
+    const linkScene=(reconstruction)=>{
+      const vertex=reconstruction?"#version 300 es\n"+vertexSource.replace(/attribute/g,"in").replace(/varying/g,"out"):vertexSource;
+      const fragment=reconstruction?"#version 300 es\n#define RECONSTRUCT_RAYS\n"+
+        fragmentSource.replace("precision mediump float;","precision highp float; out vec4 outColor;")
+          .replace(/varying/g,"in").replace(/texture2D/g,"texture").replace(/gl_FragColor/g,"outColor"):fragmentSource.replace(RAY_RECONSTRUCTION,"");
+      const program=gl.createProgram();
+      const v=compile(gl,gl.VERTEX_SHADER,vertex),f=compile(gl,gl.FRAGMENT_SHADER,fragment);
+      gl.attachShader(program,v);gl.attachShader(program,f);
+      const attributes=["position","color","material","texCoord"];
+      attributes.forEach((key,i)=>gl.bindAttribLocation(program,i,key));
+      gl.linkProgram(program);
+      gl.deleteShader(v);gl.deleteShader(f);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
+        const message=gl.getProgramInfoLog(program);
+        gl.deleteProgram(program);
+        throw new Error(message);
+      }
+      const uniform={};
+      const names=["camera","right","up","forward","zoom","fog","flash","atlas","lamp","materialDetail",
+        "wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime","rayGrid","rayGridSize","rayCeiling","rayWall","raySky"];
+      for(const key of names)uniform[key]=gl.getUniformLocation(program,key);
+      return {program,uniform};
+    };
+    this.baseScene=linkScene(false);
+    this.linkRayScene=()=>linkScene(true);
+    this.attr={position:0,color:1,material:2,texCoord:3};
+    Object.values(this.attr).forEach(index=>gl.enableVertexAttribArray(index));
+    this.useScene(false);
     this.atlas=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.atlas);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([183,183,183,255]));
@@ -1027,6 +1144,40 @@ class Renderer {
     this.staticCount=0;
     this.actorGeometry=new Geometry();
     this.gunGeometry=new Geometry();
+  }
+  useScene(reconstruct){
+    if(reconstruct&&this.webgl2&&!this.rayUnavailable&&!this.rayScene){
+      try{this.rayScene=this.linkRayScene();}
+      catch(error){
+        this.rayUnavailable=true;
+        console.warn("Ray reconstruction unavailable; using the standard reflections",error);
+      }
+    }
+    const scene=reconstruct&&this.rayScene?this.rayScene:this.baseScene;
+    this.gl.useProgram(scene.program);
+    this.program=scene.program;this.uniform=scene.uniform;
+    return scene===this.rayScene;
+  }
+  bindRayGrid(map){
+    const gl=this.gl,u=this.uniform;
+    gl.activeTexture(gl.TEXTURE2);
+    this.rayGrid??=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,this.rayGrid);
+    if(this.rayGridSource!==map||map.doors.some((door,index)=>this.rayDoorState[index]!==door.open)){
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,map.size,map.size,0,gl.RGBA,gl.UNSIGNED_BYTE,packRayGrid(map));
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      this.rayGridSource=map;
+      this.rayDoorState=map.doors.map(door=>door.open);
+    }
+    gl.uniform1i(u.rayGrid,2);
+    gl.uniform1f(u.rayGridSize,map.size);
+    gl.uniform1f(u.rayCeiling,this.ceiling);
+    gl.uniform3f(u.rayWall,...map.spec.stone);
+    gl.uniform3f(u.raySky,...(map.spec.horizon?.[0]||map.spec.fog));
+    gl.activeTexture(gl.TEXTURE0);
   }
   supportsFrameFence(){
     return this.webgl2&&!this.frameFenceFailed;
@@ -1811,10 +1962,13 @@ class Renderer {
     }
     this.draw(this.gunBuffer,this.weaponCount);
   }
-  rayReflections(state,active){
+  rayReflections(state,active,reconstructed){
     const gl=this.gl,u=this.uniform,p=state.player;
     gl.uniform1f(u.rayMode,Number(active));
     if(!active)return;
+    gl.uniform3f(u.rayEye,p.x,playerEyeHeight(p),p.z);
+    gl.uniform3f(u.rayTint,...state.map.spec.light);
+    if(reconstructed){this.bindRayGrid(state.map);return;}
     let first=null,second=null,a=Infinity,b=Infinity;
     for(const point of state.map.spec.lamps){
       const distance=(point[0]-p.x)**2+(point[1]-p.z)**2;
@@ -1823,15 +1977,15 @@ class Renderer {
     }
     if(!first){gl.uniform1f(u.rayMode,0);return;}
     second??=first;
-    gl.uniform3f(u.rayEye,p.x,1.53,p.z);
     gl.uniform3f(u.rayLampA,first[0],this.ceiling-.26,first[1]);
     gl.uniform3f(u.rayLampB,second[0],this.ceiling-.26,second[1]);
-    gl.uniform3f(u.rayTint,...state.map.spec.light);
   }
   render(state,quality,adaptiveScale=1,options=EFFECT_PRESETS[quality]) {
     const gl=this.gl,p=state.player;
     const output=this.resize(quality,adaptiveScale,options);
-    gl.useProgram(this.program);
+    const highRays=options.rt==="high";
+    const reconstructed=this.useScene(highRays);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,this.atlas);
     if(!this.atlasUploaded&&atlasImage.complete&&atlasImage.naturalWidth){
       gl.bindTexture(gl.TEXTURE_2D,this.atlas);
@@ -1849,7 +2003,7 @@ class Renderer {
     const fov=worldFov(state);
     const eye=playerEyeHeight(p);
     this.view([p.x,eye,p.z],p.yaw,p.pitch,fov,fog,flash);
-    this.rayReflections(state,options.rt==="high");
+    this.rayReflections(state,highRays,reconstructed);
     gl.uniform1f(this.uniform.lamp,this.detail>0?1:.75);
     this.draw(this.staticBuffer,this.staticCount);
     const actors=this.actors(state,eye,fov);

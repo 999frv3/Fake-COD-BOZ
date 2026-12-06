@@ -1245,7 +1245,8 @@ function showMenu(type){
       '<p id="quality-note" class="setting-note"></p><details class="graphics-options"><summary>General graphics</summary>'+
       '<h3 class="settings-heading">Lighting and detail</h3>'+
       select("Lighting","lighting",{soft:"Soft",balanced:"Balanced",cinematic:"Cinematic"})+
-      select("Ray-tracing style","rt",{off:"Off",low:"Low · bounced lighting",high:"High · bounce and reflections"})+
+      select("Ray-tracing style","rt",{off:"Off",low:"Low · bounced lighting",high:"High · ray reconstruction style"})+
+      '<p class="setting-note">High traces the arena layout and reconstructs soft reflections from multiple rays on WebGL 2. It can lower FPS. Older contexts use standard reflections.</p>'+
       select("Shadows","shadows",{off:"Off",contact:"Contact",projected:"Projected"})+
       checkbox("Ambient occlusion","ao")+
       select("Volumetric lighting","volumetric",{off:"Off",low:"Low",high:"High"})+
