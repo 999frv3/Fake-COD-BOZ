@@ -83,8 +83,17 @@ if(savedKeys.some(id=>settings[id]!==storedSettings[id]||!Object.hasOwn(defaults
   saveLocal("last-signal-settings",settings);
 }
 let lastVolume=settings.volume||.55;
-let record=readLocal("last-signal-best",{round:0,kills:0,wins:0});
-const arenaProgress=readLocal("last-signal-arena-progress",{});
+function savedCount(value,max=Number.MAX_SAFE_INTEGER){
+  return Number.isFinite(value)?clamp(Math.trunc(value),0,max):0;
+}
+const savedRecord=readLocal("last-signal-best",{});
+const record={round:savedCount(savedRecord.round,50),kills:savedCount(savedRecord.kills),wins:savedCount(savedRecord.wins)};
+const savedProgress=readLocal("last-signal-arena-progress",{});
+const arenaProgress={};
+for(const {id} of MAPS){
+  const stats=savedProgress[id];
+  if(stats)arenaProgress[id]={round:savedCount(stats.round,50),wins:savedCount(stats.wins)};
+}
 let chosen=clamp(Math.trunc(Number(readLocal("last-signal-arena",0))||0),0,MAPS.length-1);
 let renderer,game,menu=null,previousFocus,binding=null;
 let frameTime=null,simulationDebt=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,refreshInterval=0,frameChannel=null;
@@ -122,7 +131,7 @@ function endSession(reason){
 }
 function downloadSession(){
   const log=sessionLog||readLocal(LOG_KEY,null);
-  if(!log)return;
+  if(typeof log?.startedAt!=="string")return;
   const url=URL.createObjectURL(new Blob([JSON.stringify(log,null,2)+"\n"],{type:"application/json"}));
   const link=document.createElement("a");
   link.href=url;link.download="cal-baz-session-"+log.startedAt.replace(/[:.]/g,"-")+".json";
@@ -130,7 +139,7 @@ function downloadSession(){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function logButton(){
-  return sessionLog||readLocal(LOG_KEY,null)?outline("download-log","Download session log"):"";
+  return sessionLog||typeof readLocal(LOG_KEY,null)?.startedAt==="string"?outline("download-log","Download session log"):"";
 }
 window.addEventListener("error",e=>{logEvent("error",{message:String(e.message||"Script error").slice(0,220)});saveSession();});
 window.addEventListener("unhandledrejection",e=>{logEvent("error",{message:String(e.reason?.message||"Unhandled rejection").slice(0,220)});saveSession();});
@@ -273,7 +282,15 @@ function saveArenaResult(state,won=false){
   saveLocal("last-signal-arena-progress",arenaProgress);
 }
 function newGun(id){const item=WEAPONS[id];return {id,ammo:item.mag,stock:item.reserve,level:0};}
+function saveRunResult(state,won=false){
+  saveArenaResult(state,won);
+  record.round=Math.max(record.round,state.round);
+  record.kills=Math.max(record.kills,state.kills);
+  if(won)record.wins++;
+  saveLocal("last-signal-best",record);
+}
 function start(spec=MAPS[chosen]){
+  if(game&&!game.ended)saveRunResult(game);
   endSession("restarted");
   const graphics={...settings};delete graphics.volume;delete graphics.sensitivity;
   sessionLog={version:11,startedAt:new Date().toISOString(),arena:spec.name,arenaId:spec.id,settings:graphics,events:[],frames:{base:0,slowCallbacks:0}};
@@ -286,7 +303,7 @@ function start(spec=MAPS[chosen]){
   const map=buildMap(spec),[x,z,yaw]=spec.start;
   const difficulty=DIFFICULTIES[settings.difficulty];
   game={
-    map,difficulty,time:0,round:0,stage:"prep",stageEnd:0,
+    spec,map,difficulty,time:0,round:0,stage:"prep",stageEnd:0,
     queued:0,waveSize:0,nextSpawn:0,path:null,pathCell:-1,aim:false,
     gum:{id:null,until:0,round:0},combo:{count:0,last:-Infinity,until:0},
     kills:0,cleared:0,earned:0,points:difficulty.credits,repairCredits:0,
@@ -1085,11 +1102,7 @@ function finish(won){
   stopFrame();
   g.won=won;
   endSession(won?"victory":"player defeated");
-  record.round=Math.max(record.round,g.round);
-  record.kills=Math.max(record.kills,g.kills);
-  if(won)record.wins++;
-  saveArenaResult(g,won);
-  saveLocal("last-signal-best",record);
+  saveRunResult(g,won);
   clearInput();
   refreshHud();
   releaseLook();
@@ -1290,12 +1303,7 @@ function home(){
   endSession("returned to main menu");
   stopFrame();
   if(game){
-    if(!game.ended)saveArenaResult(game);
-    if(game.round>record.round||game.kills>record.kills){
-      record.round=Math.max(record.round,game.round);
-      record.kills=Math.max(record.kills,game.kills);
-      saveLocal("last-signal-best",record);
-    }
+    if(!game.ended)saveRunResult(game);
     game=null;
   }
   clearInput();
@@ -1331,7 +1339,7 @@ document.addEventListener("click",event=>{
   const action=b.dataset.action;
   if(action==="download-log")downloadSession();
   if(action==="start"){
-    const spec=b.dataset.arena?MAPS.find(map=>map.id===b.dataset.arena):game?.map.spec;
+    const spec=b.dataset.arena?MAPS.find(map=>map.id===b.dataset.arena):game?.spec;
     if(spec)start(spec);
   }
   if(action==="maps")openArenas();
@@ -1441,6 +1449,7 @@ document.addEventListener("keydown",e=>{
   if(action==="melee")melee();
   if(action==="shock")discharge();
   if(action==="equipment")equipLethal();
+  if(action==="fire"){updateAim();fire();}
   if(action==="use")interact();
   if(action==="map")pause("map");
 });
