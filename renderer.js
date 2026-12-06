@@ -628,7 +628,7 @@ class ImagePass {
     const gl=this.gl;
     this.resolve();
     if(fsr){
-      fsr.present(this.color,this.width,this.height);
+      fsr.present(this.color,this.width,this.height,sharpness);
       return;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -933,6 +933,68 @@ const RAY_RECONSTRUCTION = `
   uniform sampler2D rayGrid;
   uniform float rayGridSize,rayCeiling;
   uniform vec3 rayWall,raySky;
+  uniform vec3 rayFixtures[16];
+  uniform int rayFixtureCount;
+  uniform float rayShadows;
+  uniform vec2 atlasTexel;
+  float fixtureVisibility(vec3 origin,vec3 target){
+    vec3 delta=target-origin;
+    vec2 cell=floor(origin.xz);
+    vec2 stepDir=sign(delta.xz);
+    vec2 travel=1.0/max(abs(delta.xz),vec2(.0001));
+    vec2 side=mix(fract(origin.xz),1.0-fract(origin.xz),step(vec2(0.0),stepDir))*travel;
+    for(int hop=0;hop<14;hop++){
+      float edge=min(side.x,side.y);
+      if(edge>=1.0)return 1.0;
+      if(side.x<side.y){side.x+=travel.x;cell.x+=stepDir.x;}
+      else{side.y+=travel.y;cell.y+=stepDir.y;}
+      if(any(lessThan(cell,vec2(0.0)))||any(greaterThanEqual(cell,vec2(rayGridSize))))return 0.0;
+      vec4 info=texture(rayGrid,(cell+.5)/rayGridSize);
+      float height=origin.y+edge*delta.y;
+      if(info.r>.25&&height>=0.0&&height<(info.r<.75?2.36:rayCeiling))return 0.0;
+    }
+    return 1.0;
+  }
+  vec3 fixtureLight(vec3 origin,vec3 normal,vec3 viewDir,float polish){
+    float diffuse=0.0,specular=0.0,unoccluded=0.0;
+    for(int i=0;i<16;i++){
+      if(i>=rayFixtureCount)break;
+      vec3 center=rayFixtures[i];
+      vec3 delta=center-origin;
+      float d2=dot(delta,delta);
+      if(d2>58.0||d2<.005)continue;
+      vec3 lightDir=delta*inversesqrt(d2);
+      float cosine=max(dot(normal,lightDir),0.0);
+      if(cosine<.005)continue;
+      float fade=1.0-smoothstep(34.0,58.0,d2);
+      float energy=fade/(1.0+d2*.36);
+      float visibility=1.0;
+      if(rayShadows>.5){
+        // Three points on the fixture provide a stable penumbra.
+        vec3 span=vec3(.29,0.0,.075);
+        visibility=fixtureVisibility(origin,center)*.44
+          +(fixtureVisibility(origin,center-span)+fixtureVisibility(origin,center+span))*.28;
+      }
+      float lambert=energy*cosine;
+      unoccluded+=lambert;
+      diffuse+=lambert*visibility;
+      vec3 bisector=lightDir+viewDir;
+      float halfCos=max(dot(normal,bisector)*inversesqrt(max(dot(bisector,bisector),.001)),0.0);
+      specular+=pow(halfCos,mix(12.0,42.0,polish))*energy*visibility*polish;
+    }
+    return vec3(diffuse,specular,unoccluded);
+  }
+  vec3 reliefNormal(vec3 n,vec2 at,vec2 lo,vec2 hi,float strength){
+    vec2 dx=vec2(atlasTexel.x,0.0),dy=vec2(0.0,atlasTexel.y);
+    vec3 lumaWeights=vec3(.299,.587,.114);
+    float gx=dot(texture(atlas,clamp(at+dx,lo,hi)).rgb-texture(atlas,clamp(at-dx,lo,hi)).rgb,lumaWeights);
+    float gy=dot(texture(atlas,clamp(at+dy,lo,hi)).rgb-texture(atlas,clamp(at-dy,lo,hi)).rgb,lumaWeights);
+    vec3 a=abs(n);
+    vec3 u=a.x>a.y&&a.x>a.z?vec3(0,0,1):vec3(1,0,0);
+    vec3 v=a.y>=a.x&&a.y>=a.z?vec3(0,0,1):vec3(0,-1,0);
+    vec3 slope=u*gx+v*gy;
+    return normalize(n-strength*(slope-n*dot(slope,n)));
+  }
   vec3 traceRadiance(vec3 origin,vec3 direction){
     vec2 stepDir=sign(direction.xz);
     vec2 cell=floor(origin.xz);
@@ -996,6 +1058,9 @@ class Renderer {
     const gl=modern||canvas.getContext("webgl",contextOptions);
     if(!gl) throw new Error("WebGL is unavailable");
     this.gl=gl;
+    const viewport=gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    this.targetLimit=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),viewport[0],viewport[1]);
     this.webgl2=Boolean(modern);
     this.multisample=Boolean(modern&&typeof gl.renderbufferStorageMultisample==="function");
     const vertexSource=`
@@ -1034,6 +1099,10 @@ class Renderer {
       #endif
       void main() {
         float tile=floor(mat+.1);
+        #ifdef RECONSTRUCT_RAYS
+        // Take derivatives before any per-material branch so tile edges get valid normals.
+        vec3 faceNormal=cross(dFdx(worldPoint),dFdy(worldPoint));
+        #endif
         if(tile==10.0){
           gl_FragColor=vec4(shade,1.0);
           return;
@@ -1049,7 +1118,12 @@ class Renderer {
           #ifdef RECONSTRUCT_RAYS
           if(rayMode>.5&&viewPosition.z<16.0){
             vec3 waterNormal=normalize(vec3(.10*cos(p.x*12.0+p.y*4.2-waterTime*2.1),1.0,.082*cos(p.y*16.0-p.x*3.4+waterTime*1.4)));
-            water+=reconstructedLight(waterNormal,.18)*.68*(1.0-smoothstep(11.0,16.0,viewPosition.z));
+            vec3 viewDir=normalize(rayEye-worldPoint);
+            vec3 light=fixtureLight(worldPoint+vec3(0,.035,0),waterNormal,viewDir,.74);
+            float weight=1.0-smoothstep(11.0,16.0,viewPosition.z);
+            float blocked=max(0.0,light.z-light.x);
+            water=mix(water,water*(1.0-min(blocked*.85,.38))+
+              reconstructedLight(waterNormal,.18)*.58+rayTint*light.y*.72,weight);
           }
           #endif
           gl_FragColor=vec4(mix(water,fog,mist),1.0);
@@ -1077,12 +1151,26 @@ class Renderer {
           base+=wet*vec3(.93,.87,.75);
         }
         #ifdef RECONSTRUCT_RAYS
-        vec3 faceNormal=cross(dFdx(worldPoint),dFdy(worldPoint));
-        if(rayMode>.5&&depth<16.0&&(tile==0.0||tile==2.0||tile==6.0)&&dot(faceNormal,faceNormal)>1e-14){
+        if(rayMode>.5&&depth<16.0&&tile!=3.0&&dot(faceNormal,faceNormal)>1e-14){
           vec3 normal=normalize(faceNormal);
-          if(dot(normal,rayEye-worldPoint)<0.0)normal=-normal;
-          float polish=tile==0.0?.62:(tile==6.0?.43:mix(.19,.53,smoothstep(.34,.73,tex.r)));
-          base+=reconstructedLight(normal,mix(.28,.075,polish))*polish*(1.0-smoothstep(11.0,16.0,depth));
+          vec3 viewDir=normalize(rayEye-worldPoint);
+          if(dot(normal,viewDir)<0.0)normal=-normal;
+          bool reflective=tile==0.0||tile==2.0||tile==6.0;
+          float polish=tile==0.0?.68:(tile==6.0?.50:(tile==2.0?mix(.16,.47,smoothstep(.34,.73,tex.r)):.10));
+          float detail=1.0-smoothstep(5.0,14.0,depth);
+          vec2 tileSize=vec2(.25,.5);
+          vec2 lo=(tileOrigin+.004)*tileSize,hi=(tileOrigin+.996)*tileSize;
+          vec3 relief=reliefNormal(normal,at,lo,hi,detail*(reflective?1.10:1.5));
+          vec3 light=fixtureLight(worldPoint+normal*.035,relief,viewDir,polish);
+          float blocked=max(0.0,light.z-light.x);
+          vec3 shaded=base*(1.0-min(blocked*1.22,.52));
+          shaded+=surface*rayTint*min(light.x*.95,.95);
+          shaded+=rayTint*min(light.y*.76,.55);
+          if(reflective)shaded+=reconstructedLight(relief,mix(.30,.077,polish))*polish*.76;
+          // Retain bright highlights without clipping their color channels.
+          vec3 excess=max(shaded-vec3(.72),vec3(0.0));
+          shaded=min(shaded,vec3(.72))+excess/(1.0+excess*2.4);
+          base=mix(base,shaded,1.0-smoothstep(11.0,16.0,depth));
         }
         #else
         if(tile==2.0&&rayMode>.5){
@@ -1114,7 +1202,7 @@ class Renderer {
       }
       const uniform={};
       const names=["camera","right","up","forward","zoom","fog","flash","atlas","lamp","materialDetail",
-        "wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime","rayGrid","rayGridSize","rayCeiling","rayWall","raySky"];
+        "wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime","rayGrid","rayGridSize","rayCeiling","rayWall","raySky","rayShadows","atlasTexel","rayFixtureCount","rayFixtures[0]"];
       for(const key of names)uniform[key]=gl.getUniformLocation(program,key);
       return {program,uniform};
     };
@@ -1170,9 +1258,19 @@ class Renderer {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       this.rayGridSource=map;
+      this.rayFixtureCount=Math.min(16,map.spec.lamps.length);
+      this.rayFixtures=new Float32Array(this.rayFixtureCount*3);
+      for(let i=0;i<this.rayFixtureCount;i++){
+        const [x,z]=map.spec.lamps[i];
+        const y=TERRAIN[terrainAt(map,x,z)].outdoor?2.035:this.ceiling-.26;
+        this.rayFixtures.set([x,y,z],i*3);
+      }
       this.rayDoorState=map.doors.map(door=>door.open);
     }
     gl.uniform1i(u.rayGrid,2);
+    gl.uniform1i(u.rayFixtureCount,this.rayFixtureCount);
+    if(this.rayFixtureCount)gl.uniform3fv(u["rayFixtures[0]"],this.rayFixtures);
+    gl.uniform2f(u.atlasTexel,1/(atlasImage.naturalWidth||1),1/(atlasImage.naturalHeight||1));
     gl.uniform1f(u.rayGridSize,map.size);
     gl.uniform1f(u.rayCeiling,this.ceiling);
     gl.uniform3f(u.rayWall,...map.spec.stone);
@@ -1213,12 +1311,12 @@ class Renderer {
   resize(quality,adaptiveScale,options){
     const canvas=this.canvas,preset=GRAPHICS[quality],gl=this.gl;
     const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
-    const base=Math.min(preset.scale,preset.width/w,Math.sqrt(preset.pixelLimit/(w*h)));
+    const base=Math.min(preset.scale,preset.width/w,Math.sqrt(preset.pixelLimit/(w*h)),this.targetLimit/Math.max(w,h));
     const profile=FSR1_PRESETS[options.fsrPreset]||FSR1_PRESETS.off;
     const fsr=profile!==FSR1_PRESETS.off&&this.fsrSupported();
     let mode=AA_MODES[options.aa]||AA_MODES.off;
-    const sharpness=fsr?0:({off:0,soft:.25,strong:.54}[options.sharpness]||0);
-    // Spatial reconstruction replaces shader AA and sharpening. Hardware MSAA can still resolve before EASU.
+    const sharpness={off:0,soft:.25,strong:.54}[options.sharpness]||0;
+    // FSR handles sharpening. Hardware MSAA can still resolve before EASU.
     if(fsr)mode=mode.samples?{samples:mode.samples}:AA_MODES.off;
     const needsPost=fsr||mode!==AA_MODES.off||sharpness;
     const factor=base*(fsr?1:adaptiveScale);
@@ -1246,7 +1344,7 @@ class Renderer {
           mode={...fallback,edge:mode.edge};
         }
         const pixelBudget=samples?Math.min(3300000,11000000/samples):3300000;
-        const multiplier=mode.scale||samples?Math.min(mode.scale||1,Math.sqrt(pixelBudget/(sceneWidth*sceneHeight)),2300/Math.max(sceneWidth,sceneHeight)):1;
+        const multiplier=mode.scale||samples?Math.min(mode.scale||1,Math.sqrt(pixelBudget/(sceneWidth*sceneHeight)),Math.min(2300,this.targetLimit)/Math.max(sceneWidth,sceneHeight)):1;
         sceneWidth=Math.max(2,Math.round(sceneWidth*multiplier));
         sceneHeight=Math.max(2,Math.round(sceneHeight*multiplier));
         usePost=this.post.begin(sceneWidth,sceneHeight,samples);
@@ -1962,13 +2060,17 @@ class Renderer {
     }
     this.draw(this.gunBuffer,this.weaponCount);
   }
-  rayReflections(state,active,reconstructed){
+  rayReflections(state,active,reconstructed,shadows){
     const gl=this.gl,u=this.uniform,p=state.player;
     gl.uniform1f(u.rayMode,Number(active));
     if(!active)return;
     gl.uniform3f(u.rayEye,p.x,playerEyeHeight(p),p.z);
     gl.uniform3f(u.rayTint,...state.map.spec.light);
-    if(reconstructed){this.bindRayGrid(state.map);return;}
+    if(reconstructed){
+      this.bindRayGrid(state.map);
+      gl.uniform1f(u.rayShadows,Number(shadows!=="off"));
+      return;
+    }
     let first=null,second=null,a=Infinity,b=Infinity;
     for(const point of state.map.spec.lamps){
       const distance=(point[0]-p.x)**2+(point[1]-p.z)**2;
@@ -2003,7 +2105,7 @@ class Renderer {
     const fov=worldFov(state);
     const eye=playerEyeHeight(p);
     this.view([p.x,eye,p.z],p.yaw,p.pitch,fov,fog,flash);
-    this.rayReflections(state,highRays,reconstructed);
+    this.rayReflections(state,highRays,reconstructed,options.shadows);
     gl.uniform1f(this.uniform.lamp,this.detail>0?1:.75);
     this.draw(this.staticBuffer,this.staticCount);
     const actors=this.actors(state,eye,fov);

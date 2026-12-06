@@ -1170,7 +1170,7 @@ function qualityNote(){
   $("sharpness").disabled=usingFsr;
   $("fsr-note").textContent=!supported?
     "FSR 1 is unavailable in this graphics context. The game uses its standard renderer.":
-    "AMD FSR 1 renders at a lower resolution, then reconstructs and sharpens the image. With FSR 1 on, hardware MSAA can still apply. Other anti-aliasing and edge sharpening settings take effect when FSR 1 is off.";
+    "AMD FSR 1 renders at a lower resolution, then reconstructs and sharpens the image. Hardware MSAA can still apply. Edge sharpening controls FSR sharpening. Other anti-aliasing modes apply when FSR 1 is off.";
 
   $("quality-note").textContent=qualityCopy[settings.quality]+" · changing the preset resets its lighting and AA options";
   $("aa-note").textContent=
@@ -1246,7 +1246,7 @@ function showMenu(type){
       '<h3 class="settings-heading">Lighting and detail</h3>'+
       select("Lighting","lighting",{soft:"Soft",balanced:"Balanced",cinematic:"Cinematic"})+
       select("Ray-tracing style","rt",{off:"Off",low:"Low · bounced lighting",high:"High · ray reconstruction style"})+
-      '<p class="setting-note">High traces the arena layout and reconstructs soft reflections from multiple rays on WebGL 2. It can lower FPS. Older contexts use standard reflections.</p>'+
+      '<p class="setting-note">High adds directional lighting, soft fixture shadows, texture relief and reconstructed reflections on WebGL 2. It uses more GPU time.</p>'+
       select("Shadows","shadows",{off:"Off",contact:"Contact",projected:"Projected"})+
       checkbox("Ambient occlusion","ao")+
       select("Volumetric lighting","volumetric",{off:"Off",low:"Low",high:"High"})+
