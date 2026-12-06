@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const root = document.body;
+const desktopBuild = window.location.protocol==="last-signal:";
 const canvas = $("world");
 const mediaTouch = () => window.matchMedia("(pointer:coarse)").matches;
 function roundLabel(value){
@@ -17,10 +18,10 @@ const defaults={quality:"low",difficulty:"standard",sensitivity:1,volume:.55,vsy
 const FPS_LIMITS=[30,45,60,90,120,144,240,0];
 const controls = {
   forward:["Move forward","KeyW"], back:["Move backward","KeyS"], left:["Strafe left","KeyA"], right:["Strafe right","KeyD"],
-  sprint:["Sprint","ShiftLeft"], fire:["Fire (keyboard)","Space"], aim:["Aim (keyboard)","KeyZ"],
+  sprint:["Sprint","ShiftLeft"], jump:["Jump","Space"], slide:["Slide","KeyC"], fire:["Fire (keyboard)","KeyX"], aim:["Aim (keyboard)","KeyZ"],
   use:["Use / buy / repair","KeyE"], reload:["Reload","KeyR"], swap:["Swap weapons","KeyQ"],
-  primary:["Primary slot","Digit1"], sidearm:["Sidearm slot","Digit2"], knife:["Knife slot","Digit3"],
-  melee:["Quick melee","KeyF"], shock:["Shock charge","KeyG"], map:["Sector map","KeyM"],
+  primary:["Primary slot","Digit1"], sidearm:["Secondary slot","Digit2"], knife:["Knife slot","Digit3"], equipment:["Lethal equipment / cycle","Digit4"],
+  melee:["Quick melee","KeyV"], shock:["Shock charge","KeyG"], map:["Sector map","KeyM"],
   turnLeft:["Look left","ArrowLeft"], turnRight:["Look right","ArrowRight"],
   lookUp:["Look up","PageUp"], lookDown:["Look down","PageDown"]
 };
@@ -30,6 +31,14 @@ const bindable = code => typeof code==="string" && /^[A-Za-z0-9]+$/.test(code) &
 const displayKey = code => code.replace(/^Key|^Digit|^Arrow/,"").replace(/(Left|Right)$/," $1").replace(/^ /,"").replace(/^Page/,"Page ");
 const keyBindings={};
 const savedBindings=readLocal("last-signal-bindings",{});
+// Old saves used Space as the default keyboard fire key.
+if(!savedBindings.jump&&savedBindings.fire==="Space")delete savedBindings.fire;
+// Move the old default to V, swapping an existing V binding into its former key.
+if(savedBindings.melee==="KeyF"){
+  const conflict=Object.keys(controls).find(action=>savedBindings[action]==="KeyV");
+  if(conflict)savedBindings[conflict]="KeyF";
+  savedBindings.melee="KeyV";
+}
 const assigned=new Set();
 for(const action of Object.keys(controls)){
   const code=savedBindings[action];
@@ -56,10 +65,14 @@ const savedPreset=Object.prototype.hasOwnProperty.call(GRAPHICS,storedSettings.q
 const settings={...defaults,...EFFECT_PRESETS[savedPreset]};
 const savedKeys=Object.keys(storedSettings);
 for(const id of savedKeys)if(Object.hasOwn(defaults,id))settings[id]=storedSettings[id];
-if(!DIFFICULTIES[settings.difficulty])settings.difficulty=defaults.difficulty;
+if(!Object.hasOwn(DIFFICULTIES,settings.difficulty))settings.difficulty=defaults.difficulty;
 if(!Object.prototype.hasOwnProperty.call(GRAPHICS,settings.quality))settings.quality=defaults.quality;
 if(!FPS_LIMITS.includes(settings.fpsLimit))settings.fpsLimit=defaults.fpsLimit;
+for(const [id,min,max] of [["volume",0,1],["sensitivity",.35,2.25]]){
+  settings[id]=Number.isFinite(settings[id])?clamp(settings[id],min,max):defaults[id];
+}
 for(const id of ["vsync","adaptive","showFps","ao","reflections"])if(typeof settings[id]!=="boolean")settings[id]=defaults[id];
+if(settings.aa==="taa")settings.aa="fxaa";
 const selectValues={
   lighting:["soft","balanced","cinematic"],rt:["off","low","high"],sharpness:["off","soft","strong"],
   shadows:["off","contact","projected"],aa:Object.keys(AA_MODES),volumetric:["off","low","high"]
@@ -74,8 +87,11 @@ let record=readLocal("last-signal-best",{round:0,kills:0,wins:0});
 const arenaProgress=readLocal("last-signal-arena-progress",{});
 let chosen=clamp(Math.trunc(Number(readLocal("last-signal-arena",0))||0),0,MAPS.length-1);
 let renderer,game,menu=null,previousFocus,binding=null;
-let frameTime=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,refreshInterval=0,frameChannel=null;
+let frameTime=null,simulationDebt=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,refreshInterval=0,frameChannel=null;
+let desktopGpuBusy=false,desktopLastRender=null;
 let sampleStart=null,drawnFrames=0,drawCost=0,resolutionStep=0,recoverySamples=0;
+const SIMULATION_STEP=1/120;
+const CARDINAL_STEPS=[[-1,0],[1,0],[0,-1],[0,1]];
 const RESOLUTION_STEPS=[1,.87,.75,.64];
 let audio,master,noiseBuffer;
 const keys=new Set();
@@ -109,7 +125,7 @@ function downloadSession(){
   if(!log)return;
   const url=URL.createObjectURL(new Blob([JSON.stringify(log,null,2)+"\n"],{type:"application/json"}));
   const link=document.createElement("a");
-  link.href=url;link.download="last-signal-session-"+log.startedAt.replace(/[:.]/g,"-")+".json";
+  link.href=url;link.download="cal-baz-session-"+log.startedAt.replace(/[:.]/g,"-")+".json";
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -205,7 +221,9 @@ function releaseLook(){
   showCaptureState("idle");
 }
 function clearInput(){
-  keys.clear();mouseFire=false;mouseAim=false;hoverPosition=null;
+  keys.clear();
+  if(game){game.player.jumpRequested=false;game.player.slideRequested=false;}
+  mouseFire=false;mouseAim=false;hoverPosition=null;
   Object.assign(touch,{x:0,z:0,shoot:false,aim:false,look:null,stick:null});
   $("stick").firstElementChild.style.transform="";
   $("touch-aim").setAttribute("aria-pressed","false");
@@ -218,7 +236,7 @@ function mapRecord(){
 function createArenaMenu(){
   $("sector-list").innerHTML=MAPS.map((map,i)=>
     '<button class="sector-button" data-action="pick" data-map="'+i+'" aria-pressed="false">'+
-    '<img src="arenas/'+map.id+'.webp" alt="" decoding="async"><span><strong>'+map.name+'</strong><small>'+map.category+'</small></span></button>'
+    '<img src="arenas/'+map.id+'.webp" alt="" loading="lazy" decoding="async"><strong>'+map.name+'</strong></button>'
   ).join("");
 }
 function refreshArena(){
@@ -270,10 +288,11 @@ function start(spec=MAPS[chosen]){
   game={
     map,difficulty,time:0,round:0,stage:"prep",stageEnd:0,
     queued:0,waveSize:0,nextSpawn:0,path:null,pathCell:-1,aim:false,
-    kills:0,cleared:0,earned:0,points:difficulty.credits,
-    enemies:[],drops:[],particles:[],power:false,box:{slot:0,rolls:0,until:0,ready:0,prize:null},
-    alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0},
-    player:{x,z,yaw,pitch:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,motion:0,streak:0},
+    gum:{id:null,until:0,round:0},combo:{count:0,last:-Infinity,until:0},
+    kills:0,cleared:0,earned:0,points:difficulty.credits,repairCredits:0,
+    enemies:[],drops:[],particles:[],throws:[],power:false,box:{slot:0,rolls:0,until:0,ready:0,prize:null},
+    alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0,sale:0},
+    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,stride:0,gait:0,runBlend:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,lethals:[1,1,1],lethalIndex:0,lethalEquipped:false,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,repairAt:0},
     ended:false
   };
   closeMenu(false);
@@ -285,6 +304,12 @@ function start(spec=MAPS[chosen]){
   clearInput();
   captureLook();
   renderer.build(map,settings.quality,settings);
+  if(desktopBuild){
+    sessionLog.platform="desktop";
+    sessionLog.frames.gpuBusyCallbacks=0;
+    sessionLog.frames.longestCallbackMs=0;
+    sessionLog.frames.longestRenderGapMs=0;
+  }
   logEvent("renderer ready",{webgl:renderer.multisample?2:1});
   startRound(true);
   refreshHud();
@@ -295,9 +320,12 @@ function start(spec=MAPS[chosen]){
 function startRound(first=false){
   const g=game;
   g.round++;
+  if(!first)g.player.lethals=g.player.lethals.map(count=>Math.min(2,count+1));
   logEvent("round started");
   saveSession();
   g.stage="prep";
+  g.repairCredits=0;
+  g.combo.count=0;g.combo.last=-Infinity;g.combo.until=0;
   g.stageEnd=g.time+(first?4:3);
   g.hunt=g.round%7===0;
   g.queued=5+Math.floor(g.round*1.17)+(g.round===50?8:0);
@@ -323,27 +351,27 @@ function canWalk(x,z,r,props=true){
   return true;
 }
 function move(actor,dx,dz,r,props=true){
-  if(canWalk(actor.x+dx,actor.z,r,props))actor.x+=dx;
-  if(canWalk(actor.x,actor.z+dz,r,props))actor.z+=dz;
+  if(dx&&canWalk(actor.x+dx,actor.z,r,props))actor.x+=dx;
+  if(dz&&canWalk(actor.x,actor.z+dz,r,props))actor.z+=dz;
 }
 function makePath(){
   const {map,player}=game;
   const width=map.size;
-  const path=new Int16Array(width*width).fill(-1);
-  const queue=new Uint16Array(width*width);
+  const path=(game.path??=new Int16Array(width*width)).fill(-1);
+  const queue=(game.pathQueue??=new Uint16Array(width*width));
   const start=placedMapIndex(player.x,player.z);
   let read=0,write=1;
   queue[0]=start;path[start]=0;
   while(read<write){
     const i=queue[read++],x=i%width,z=Math.floor(i/width);
-    for(const [nx,nz] of [[x-1,z],[x+1,z],[x,z-1],[x,z+1]]){
+    for(const [dx,dz] of CARDINAL_STEPS){
+      const nx=x+dx,nz=z+dz;
       const ni=nz*width+nx;
       if(path[ni]!==-1||!tileOpen(nx,nz))continue;
       path[ni]=path[i]+1;
       queue[write++]=ni;
     }
   }
-  game.path=path;
   game.pathCell=start;
 }
 function visible(ax,az,bx,bz,allowTarget=false){
@@ -416,7 +444,9 @@ function wave(dt){
         announce("Supply drop · reserves and a shock charge",4);
       }else announce("Round bonus  +"+number(grant),3);
       banner("SECTOR CLEAR",2.25);
-      chime();
+      tone(147,142,.35,.14);
+      tone(196,190,.4,.13,"triangle",.16);
+      tone(294,280,.75,.10,"sine",.31);
     }
   }
   if(g.stage==="break"&&g.time>=g.stageEnd)startRound();
@@ -427,7 +457,8 @@ function enemyTarget(e,p){
   const x=Math.floor(e.x),z=Math.floor(e.z),value=path[z*map.size+x];
   if(value===0)return p;
   let best=null,bestCost=Infinity;
-  for(const [nx,nz] of [[x-1,z],[x+1,z],[x,z-1],[x,z+1]]){
+  for(const [dx,dz] of CARDINAL_STEPS){
+    const nx=x+dx,nz=z+dz;
     const dist=path[nz*map.size+nx];
     if(dist<0||dist>=value)continue;
     const score=dist+Math.hypot(p.x-nx-.5,p.z-nz-.5)*.025;
@@ -435,13 +466,13 @@ function enemyTarget(e,p){
   }
   return best||p;
 }
-function hurt(amount){
+function hurt(amount,source){
   const g=game,p=g.player;
   if(g.time<p.invulnerable||g.time-p.lastHurt<.32)return;
   p.lastHurt=g.time;
-  p.hp=Math.max(0,p.hp-amount);
+  p.hp=Math.max(0,p.hp-amount*(activeGum(g)==="shell"?.7:1));
   p.hurt=g.time+.53;
-  p.streak=0;
+  p.hitBearing=Math.atan2(source.x-p.x,source.z-p.z);
   noise(750,.15,.22);tone(85,45,.21,.18);
   if(p.hp>0)return;
   if(!p.perks.recovery){finish(false);return;}
@@ -460,6 +491,9 @@ function updateEnemies(dt){
     if(e.window){
       if(e.window.boards>0&&g.time>=e.tear){
         e.window.boards--;
+        e.window.brokenAt=g.time;
+        if(e.window.repairedAt)e.window.repairedAt.length=e.window.boards;
+        particles(e.window.x,.78+e.window.boards*.361,e.window.z,[.55,.36,.21],4);
         e.reachUntil=g.time+.22;
         e.tear=g.time+(e.kind==="hunter"?.37:.63);
         if(distance<9)noise(650,.115,.14);
@@ -467,7 +501,7 @@ function updateEnemies(dt){
       if(e.window.boards>0)continue;
       e.window=null;
     }
-    if(g.time>=(e.seeAt||0)){
+    if(distance<.80||g.time>=(e.seeAt||0)){
       e.seeAt=g.time+.16+Math.random()*.13;
       e.sees=visible(e.x,e.z,p.x,p.z);
     }
@@ -477,7 +511,7 @@ function updateEnemies(dt){
       if(e.attack>.89){
         e.attack=.08;
         e.reachUntil=g.time+.22;
-        hurt((e.kind==="brute"?33:e.kind==="hunter"?22:e.kind==="runner"?16:21)*g.difficulty.hurt);
+        hurt((e.kind==="brute"?33:e.kind==="hunter"?22:e.kind==="runner"?16:21)*g.difficulty.hurt,e);
         if(g.ended)return;
       }
       continue;
@@ -501,7 +535,14 @@ function updateEnemies(dt){
     const beforeX=e.x,beforeZ=e.z;
     move(e,(dx+clamp(avoidX,-.36,.36))*pace,(dz+clamp(avoidZ,-.36,.36))*pace,.16,false);
     const traveled=Math.hypot(e.x-beforeX,e.z-beforeZ);
-    e.gait=(e.gait||0)+traveled*8;
+    const previousGait=e.gait||0;
+    e.gait=previousGait+traveled*8;
+    if(distance<6&&e.sees&&g.time>=(g.nextEnemyStep||0)&&Math.floor(e.gait/Math.PI)>Math.floor(previousGait/Math.PI)){
+      g.nextEnemyStep=g.time+.17;
+      const volume=.11*(1-distance/6);
+      noise(e.kind==="brute"?250:510,.09,volume);
+      tone(e.kind==="brute"?78:105,42,.10,volume*.72,"sine");
+    }
     if(traveled>.0001)e.motion=Math.min(1,e.motion+dt*11);
   }
 }
@@ -518,36 +559,53 @@ function particles(x,y,z,color,count=6){
     size:.022+Math.random()*.035,life:.19+Math.random()*.29,color
   });
 }
+function combatCredits(amount){
+  earn(amount*(game.boosts.double>game.time?2:1));
+}
 function resupply(fraction=1){
   for(const gun of game.player.loadout){
     if(!gun||weaponSlot(gun.id)===SLOTS.knife)continue;
     const def=WEAPONS[gun.id];
     gun.stock=Math.min(def.reserve,gun.stock+Math.ceil(def.reserve*fraction));
+    if(fraction===1)gun.ammo=def.mag;
   }
+  if(fraction===1)game.player.reload=0;
 }
-function kill(e,head,loot=true){
+function kill(e,head,loot=true,meleeKill=false){
   const g=game,i=g.enemies.indexOf(e);
   if(i<0)return;
   g.enemies.splice(i,1);g.kills++;
-  earn((e.kind==="brute"?250:head?130:100)*(g.boosts.double>g.time?2:1));
+  const combo=g.combo;
+  combo.count=g.time-combo.last<=2?combo.count+1:1;
+  combo.last=g.time;
+  if(combo.count>=2)combo.until=g.time+1.6;
+  combatCredits(e.kind==="brute"?250:meleeKill?150:head?130:100);
   particles(e.x,1,e.z,e.kind==="brute"?BLUE:RUST,e.kind==="brute"?12:7);
   if(loot&&g.drops.length<5&&(g.kills%14===0||e.kind==="brute"||Math.random()<.055)){
     const random=Math.random();
-    const kind=random<.40?"ammo":random<.58?"double":random<.78?"impact":random<.95?"repair":"surge";
+    const kind=random<.36?"ammo":random<.53?"double":random<.71?"impact":random<.87?"repair":random<.93?"surge":"sale";
     g.drops.push({x:e.x,z:e.z,kind,until:g.time+20});
   }
 }
-function strike(e,amount,head){
+function strike(e,amount,head,meleeKill=false){
   e.hit=game.time+.14;e.hp-=amount;
-  if(e.hp<=0||game.boosts.impact>game.time&&e.kind!=="brute")kill(e,head);
+  if(e.hp<=0||game.boosts.impact>game.time&&e.kind!=="brute")kill(e,head,true,meleeKill);
 }
 function pickup(item){
   const g=game;
-  if(item.kind==="ammo"){resupply();announce("Reserve ammunition refilled");}
+  if(item.kind==="ammo"){resupply();announce("Max ammo · magazines and reserves refilled");}
+  if(item.kind==="sale"){
+    g.boosts.sale=g.time+25;
+    announce("Box Rush · mystery box rolls cost 100 for 25 seconds",4);
+  }
   if(item.kind==="double"){g.boosts.double=g.time+25;announce("Double credits · 25 seconds");}
   if(item.kind==="impact"){g.boosts.impact=g.time+18;announce("Overcharge · instant kills on ordinary undead",3.6);}
   if(item.kind==="repair"){
-    game.map.windows.forEach(window=>{window.boards=3;});
+    for(const window of g.map.windows){
+      window.repairedAt??=[];
+      for(let board=window.boards;board<3;board++)window.repairedAt[board]=g.time;
+      window.boards=3;
+    }
     announce("Repair kit · all barricades restored");
   }
   if(item.kind==="surge"){
@@ -560,8 +618,9 @@ function pickup(item){
 }
 function reload(){
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
-  if(def.shape==="blade"||p.reload>g.time||gun.ammo===def.mag||!gun.stock)return;
-  p.reload=g.time+def.reload*(p.perks.hands?.65:1);
+  if(p.lethalEquipped||def.shape==="blade"||p.reload>g.time||gun.ammo===def.mag||!gun.stock)return;
+  p.reloadBegan=g.time;
+  p.reload=g.time+def.reload*(p.perks.hands||activeGum(g)==="hands"?.65:1);
   noise(1600,.10,.13);tone(125,72,.15,.08);
 }
 function hitTest(yaw,pitch,max){
@@ -572,7 +631,7 @@ function hitTest(yaw,pitch,max){
     const ex=e.x-p.x,ez=e.z-p.z;
     if(ex*ex+ez*ez>nearest*nearest+.5)continue;
     for(const [y,r,head] of [[1.53*h,.23*h,true],[1.0*h,.36*h,false],[.49*h,.30*h,false]]){
-      const ey=y-1.53,depth=ex*dx+ey*dy+ez*dz;
+      const ey=y-playerEyeHeight(p),depth=ex*dx+ey*dy+ez*dz;
       if(depth<0||depth>=nearest)continue;
       const deviation=(ex-dx*depth)**2+(ey-dy*depth)**2+(ez-dz*depth)**2;
       if(deviation>r*r||!visible(p.x,p.z,e.x,e.z))continue;
@@ -581,7 +640,53 @@ function hitTest(yaw,pitch,max){
   }
   return match;
 }
+function equipLethal(){
+  const p=game.player;
+  if(p.lethalEquipped)p.lethalIndex=(p.lethalIndex+1)%THROWABLES.length;
+  p.lethalEquipped=true;
+  p.reload=0;p.slashEnd=0;
+  updateAim();
+  refreshHud();
+}
+function throwLethal(){
+  const g=game,p=g.player,id=p.lethalIndex;
+  if(p.cool>g.time)return;
+  if(!p.lethals[id]){
+    if(p.dry<=g.time){announce("Out of "+THROWABLES[id].name+" charges");p.dry=g.time+.85;}
+    return;
+  }
+  const dx=Math.sin(p.yaw),dz=Math.cos(p.yaw);
+  const range=clamp(5.4+p.pitch*4,1.3,8.5);
+  let x=p.x,z=p.z;
+  for(let d=.18;d<=range;d+=.18){
+    const tx=p.x+dx*d,tz=p.z+dz*d;
+    if(!canWalk(tx,tz,.08,false))break;
+    x=tx;z=tz;
+  }
+  p.lethals[id]--;
+  p.thrownAt=g.time;
+  p.cool=g.time+.76;
+  g.throws.push({id,x,z,fromX:p.x,fromY:playerEyeHeight(p),fromZ:p.z,start:g.time,land:g.time+.48,tick:g.time+.48,left:THROWABLES[id].ticks});
+  noise(680,.13,.13);
+}
+function tickLethals(){
+  const g=game;
+  g.throws=g.throws.filter(item=>{
+    if(g.time<item.tick)return true;
+    const def=THROWABLES[item.id];
+    if(item.tick===item.land)noise(item.id===1?760:490,.24,.34);
+    for(const enemy of g.enemies.slice()){
+      if(gap(item,enemy)<def.radius&&visible(item.x,item.z,enemy.x,enemy.z)){
+        strike(enemy,def.damage+g.round*(def.ticks===1?7:2),false);
+      }
+    }
+    particles(item.x,.27,item.z,def.color,item.left===def.ticks?14:6);
+    item.tick=g.time+.60;
+    return --item.left>0;
+  });
+}
 function fire(){
+  if(game.player.lethalEquipped){throwLethal();return;}
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
   if(def.shape==="blade"){melee();return;}
   if(p.reload>g.time||p.cool>g.time)return;
@@ -615,7 +720,7 @@ function fire(){
   }
   if(hit){
     p.hitmark=g.time+.13;
-    if(++p.streak%3===0)earn(9);
+    combatCredits(10);
   }
 }
 function melee(){
@@ -626,7 +731,7 @@ function melee(){
   noise(590,.11,.15);
   const match=hitTest(p.yaw,p.pitch-.14,def.range)||hitTest(p.yaw,p.pitch,def.range);
   if(match){
-    strike(match.e,(def.damage+Math.min(90,g.round*3))*level,false);
+    strike(match.e,(def.damage+Math.min(90,g.round*3))*level,false,true);
     p.hitmark=g.time+.14;
   }
 }
@@ -644,11 +749,12 @@ function discharge(){
 }
 function selectSlot(slot){
   const g=game,p=g.player;
-  if(p.slot===slot)return;
+  if(p.slot===slot&&!p.lethalEquipped)return;
   if(!p.loadout[slot]){
     announce("Primary slot empty · buy a wall weapon or use the mystery box");
     return;
   }
+  p.lethalEquipped=false;
   p.slot=slot;p.reload=0;p.slashEnd=0;p.cool=g.time+.19;
   tone(215,128,.09,.09);
 }
@@ -657,14 +763,22 @@ function swap(){
   const slot=p.slot===SLOTS.primary||!p.loadout[SLOTS.primary]?SLOTS.sidearm:SLOTS.primary;
   selectSlot(slot);
 }
+function purchaseSlot(player,id){
+  const owned=player.loadout.findIndex(gun=>gun?.id===id);
+  if(owned>=0)return owned;
+  if(weaponSlot(id)===SLOTS.knife)return SLOTS.knife;
+  if(!player.loadout[SLOTS.primary])return SLOTS.primary;
+  if(!player.loadout[SLOTS.sidearm])return SLOTS.sidearm;
+  return player.slot===SLOTS.knife?SLOTS.primary:player.slot;
+}
 function equip(id){
-  const g=game,p=g.player,slot=weaponSlot(id);
+  const g=game,p=g.player,slot=purchaseSlot(p,id);
   const owned=p.loadout[slot];
   if(owned?.id===id)owned.stock=WEAPONS[id].reserve;
   else p.loadout[slot]=newGun(id);
   selectSlot(slot);
   p.reload=0;p.slashEnd=0;p.cool=g.time+.26;
-  announce(WEAPONS[id].name+" equipped");
+  announce(WEAPONS[id].name+" equipped · "+controls[Object.keys(SLOTS)[slot]][0]);
   chime();
 }
 function nearby(){
@@ -685,13 +799,14 @@ function nearby(){
 function label(s){
   if(!s)return "";
   const g=game,p=g.player,gun=current();
-  if(s.type==="door")return "Open bulkhead · "+number(s.cost);
+  if(s.type==="door")return s.openingAt!==undefined?"Bulkhead opening…":"Open bulkhead · "+number(s.cost);
   if(s.type==="window")return "Repair barricade · "+s.boards+"/3";
   if(s.type==="wall"){
-    if(!p.loadout.some(x=>x?.id===s.id))return "Buy "+WEAPONS[s.id].name+" · "+number(s.cost);
+    if(!p.loadout.some(x=>x?.id===s.id))return "Buy "+WEAPONS[s.id].name+" · "+number(s.cost)+" · "+controls[Object.keys(SLOTS)[purchaseSlot(p,s.id)]][0];
     return weaponSlot(s.id)===SLOTS.knife?"Equip "+WEAPONS[s.id].name:
       "Buy "+WEAPONS[s.id].name+" ammo · "+number(Math.round(s.cost*.53));
   }
+  if(s.type==="gum")return g.gum.round===g.round?"Gum Machine · returns next round":"Gum Machine · "+number(GUM_PRICE);
   if(s.type==="power")return g.power?"Power online":"Restore station power";
   if(s.type==="perk"){
     const status=p.perks[s.id]?"Active":s.id==="recovery"&&p.revives>=3?"Sold out":g.power||s.id==="recovery"?number(PERKS[s.id].price):"Restore power";
@@ -703,25 +818,41 @@ function label(s){
     if(s.readyAt>g.time)return "Arc trap · "+Math.ceil(s.readyAt-g.time)+"s";
     return "Arm arc trap · "+number(TRAP_PRICE);
   }
-  if(s.type==="box")return g.box.prize?"Take "+WEAPONS[g.box.prize].name:g.box.until>g.time?"Mystery box rolling…":"Mystery box · "+number(BOX_PRICE);
+  if(s.type==="box")return g.box.prize?"Take "+WEAPONS[g.box.prize].name:g.box.until>g.time?"Mystery box rolling…":"Mystery box · "+number(boxPrice(g));
   return !g.power?"Reforge bench · Restore power":gun.level===3?(weaponSlot(gun.id)===SLOTS.knife?"Knife fully reforged":"Resupply "+WEAPONS[gun.id].name+" · 800"):"Reforge "+WEAPONS[gun.id].name+" · "+number(upgradePrice(gun));
 }
 function upgradePrice(gun){return [3500,4900,6500][gun.level];}
+function activeGum(state){return state.gum.until>state.time?state.gum.id:null;}
+function boxPrice(state){return state.boosts.sale>state.time?100:BOX_PRICE;}
 function interact(repeated=false){
-  const g=game,p=g.player,s=nearby();
+  const g=game,p=g.player;
+  if(repeated&&p.repairAt>g.time)return;
+  const s=nearby();
   if(!s||repeated&&s.type!=="window")return;
-  if(s.type==="door"&&spend(s.cost)){
-    s.open=true;makePath();announce("Bulkhead unlocked");
+  if(s.type==="door"&&s.openingAt===undefined&&spend(s.cost)){
+    s.openingAt=g.time;
+    announce("Bulkhead opening");
     noise(960,.20,.27);tone(140,57,.43,.17);
   }
-  if(s.type==="window"){
-    s.boards++;
-    earn(15);
+  if(s.type==="window"&&p.repairAt<=g.time){
+    p.repairAt=g.time+.42;
+    (s.repairedAt??=[])[s.boards++]=g.time;
+    p.repairBegan=g.time;
+    if(g.repairCredits<60){g.repairCredits+=15;earn(15);}
     noise(530,.085,.21);
     if(s.boards===3)announce("Barricade repaired");
   }
+  if(s.type==="gum"&&g.gum.round!==g.round&&spend(GUM_PRICE)){
+    const choices=Object.keys(GUMS);
+    const id=choices[Math.floor(Math.random()*choices.length)];
+    g.gum={id,until:g.time+GUM_DURATION,round:g.round};
+    s.dispensedAt=g.time;s.dispensedId=id;
+    announce(GUMS[id].name+" · "+GUMS[id].info+" for "+GUM_DURATION+"s",4);
+    chime();
+  }
   if(s.type==="power"&&!g.power){
     g.power=true;
+    s.usedAt=g.time;
     announce("Power restored · perk stations and reforge bench online",4);
     chime();
   }
@@ -740,6 +871,7 @@ function interact(repeated=false){
   }
   if(s.type==="perk"&&(g.power||s.id==="recovery")&&!p.perks[s.id]&&!(s.id==="recovery"&&p.revives>=3)&&spend(PERKS[s.id].price)){
     p.perks[s.id]=true;
+    s.usedAt=g.time;
     if(s.id==="guard"){p.max=175;p.hp=175;}
     if(s.id==="recovery")p.revives=(p.revives||0)+1;
     announce(PERKS[s.id].name+" · "+PERKS[s.id].info);
@@ -752,6 +884,7 @@ function interact(repeated=false){
       if(gun.stock===def.reserve){announce("Ammo reserves full");return;}
       if(spend(800)){gun.stock=def.reserve;announce("Reforged weapon resupplied");chime();}
     }else if(spend(upgradePrice(gun))){
+      s.usedAt=g.time;
       gun.level++;gun.ammo=def.mag;gun.stock=def.reserve;p.reload=0;
       announce(def.name+" · Reforge "+gun.level+" / 3");chime();
     }
@@ -759,8 +892,11 @@ function interact(repeated=false){
   if(s.type==="box"){
     if(g.box.prize){
       equip(g.box.prize);
-      g.box.prize=null;g.box.until=0;
-    }else if(g.box.until<=g.time&&spend(BOX_PRICE)){
+      g.box.prize=null;g.box.until=0;g.box.closedAt=g.time;
+    }else if(g.box.until<=g.time){
+      const price=boxPrice(g);
+      if(!spend(price))return;
+      g.box.paid=price;g.box.openedAt=g.time;g.box.closedAt=undefined;
       g.box.until=g.time+13;g.box.ready=g.time+1.55;g.box.rolls++;
       tone(310,640,.42,.13);tone(420,530,.42,.11,"triangle",.15);
     }
@@ -771,8 +907,8 @@ function boxTick(){
   if(b.ready&&g.time>=b.ready){
     b.ready=0;
     if(b.rolls%5===0){
-      b.slot=(b.slot+1)%g.map.boxes.length;b.until=0;
-      g.points+=BOX_PRICE;
+      b.slot=(b.slot+1)%g.map.boxes.length;b.until=0;b.closedAt=undefined;
+      g.points+=b.paid;
       announce("Mystery box relocated · roll refunded. Check the sector map.",4);
       tone(385,68,.7,.17,"sawtooth");
       return;
@@ -780,7 +916,7 @@ function boxTick(){
     b.prize=BOX_POOL[Math.floor(Math.random()*BOX_POOL.length)];
     chime();
   }
-  if(b.prize&&g.time>=b.until)b.prize=null;
+  if(b.prize&&g.time>=b.until){b.prize=null;b.closedAt=b.until;}
 }
 function tickTraps(){
   const g=game;
@@ -814,10 +950,22 @@ function updateBoxMarker(target){
     marker.textContent=g.box.prize?"BOX REWARD":"MYSTERY BOX";
   }
 }
+function updateAim(){
+  game.aim=!game.player.lethalEquipped&&WEAPONS[current().id].shape!=="blade"&&(mouseAim||touch.aim||held("aim"));
+}
 function update(dt){
+  if(dt<=0)return;
   const g=game,p=g.player;
   g.time+=dt;
-  g.aim=WEAPONS[current().id].shape!=="blade"&&(mouseAim||touch.aim||held("aim"));
+  let opened=false;
+  for(const door of g.map.doors){
+    if(!door.open&&door.openingAt!==undefined&&g.time-door.openingAt>=DOOR_OPEN_TIME){
+      door.open=true;
+      opened=true;
+    }
+  }
+  if(opened)makePath();
+  updateAim();
   const turn=Number(held("turnRight"))-Number(held("turnLeft"));
   const tilt=Number(held("lookUp"))-Number(held("lookDown"));
   const edge=hoverPosition&&captureState==="blocked"
@@ -827,21 +975,54 @@ function update(dt){
   p.pitch=clamp(p.pitch+tilt*dt,-1.13,1.13);
   const forward=Number(held("forward")||unassignedKey("ArrowUp"))-Number(held("back")||unassignedKey("ArrowDown"))+touch.z;
   const strafe=Number(held("right"))-Number(held("left"))+touch.x;
-  const force=Math.max(1,Math.hypot(forward,strafe));
+  const inputLength=Math.hypot(forward,strafe);
+  const force=Math.max(1,inputLength);
   const sprint=held("sprint")||keyBindings.sprint==="ShiftLeft"&&unassignedKey("ShiftRight");
-  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1)*(TERRAIN[terrainAt(g.map,p.x,p.z)].speed||1);
+  const terrainSpeed=TERRAIN[terrainAt(g.map,p.x,p.z)].speed||1;
+  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1)*(activeGum(g)==="rush"?1.18:1)*terrainSpeed;
   const side=Math.cos(p.yaw),ahead=Math.sin(p.yaw);
-  p.motion=Math.min(1,Math.abs(forward)+Math.abs(strafe));
-  move(p,(ahead*forward+side*strafe)*speed*dt/force,(side*forward-ahead*strafe)*speed*dt/force,.24);
+  const moveX=ahead*forward+side*strafe,moveZ=side*forward-ahead*strafe;
+  if(p.jumpRequested&&p.height===0&&g.time>=p.slideUntil)p.verticalSpeed=3.9;
+  if(p.slideRequested&&g.time>=p.nextSlide&&p.height===0&&p.verticalSpeed===0&&inputLength>.15){
+    p.slideX=moveX/inputLength;
+    p.slideZ=moveZ/inputLength;
+    p.slideUntil=g.time+.54;
+    p.nextSlide=g.time+.86;
+  }
+  p.jumpRequested=p.slideRequested=false;
+  if(p.height>0||p.verticalSpeed>0){
+    p.height=Math.max(0,p.height+p.verticalSpeed*dt);
+    p.verticalSpeed=p.height>0?p.verticalSpeed-13*dt:0;
+  }
+  const sliding=g.time<p.slideUntil;
+  p.slideAmount+=((sliding?1:0)-p.slideAmount)*(1-Math.exp(-dt*20));
+  const fromX=p.x,fromZ=p.z;
+  if(sliding){
+    const distance=(2.8+7*(p.slideUntil-g.time))*dt*terrainSpeed;
+    const {x,z}=p;
+    move(p,p.slideX*distance,p.slideZ*distance,.24);
+    if(Math.hypot(p.x-x,p.z-z)<distance*.12)p.slideUntil=g.time;
+  }else{
+    move(p,moveX*speed*dt/force,moveZ*speed*dt/force,.24);
+  }
+  const traveled=Math.hypot(p.x-fromX,p.z-fromZ);
+  const stride=sliding||p.height>0?0:clamp(traveled/(2.83*dt),0,1);
+  p.stride=clamp(p.stride+(stride-p.stride)*(1-Math.exp(-dt*13)),0,1);
+  const running=sprint&&!g.aim&&p.stride>.04&&stride>.08;
+  p.runBlend+=((running?1:0)-p.runBlend)*(1-Math.exp(-dt*12));
+  const gaitRate=8.5-4.1*p.runBlend;
+  if(stride>0)p.gait=(p.gait+traveled*gaitRate)%TAU;
   if(g.time-p.lastHurt>3.6&&p.hp>0)p.hp=Math.min(p.max,p.hp+dt*20);
   if(p.reload&&p.reload<=g.time){
     const gun=current(),amount=Math.min(WEAPONS[gun.id].mag-gun.ammo,gun.stock);
     gun.ammo+=amount;gun.stock-=amount;p.reload=0;noise(2250,.075,.12);
   }
   if(mouseFire||touch.shoot||held("fire"))fire();
+  if(held("use"))interact(true);
   if(!g.path||g.pathCell!==placedMapIndex(p.x,p.z))makePath();
   boxTick();
   tickTraps();
+  if(g.throws.length)tickLethals();
   wave(dt);
   if(g.ended)return;
   updateEnemies(dt);
@@ -851,11 +1032,13 @@ function update(dt){
     if(gap(item,p)<.62){pickup(item);return false;}
     return true;
   });
-  if(g.particles.length)g.particles=g.particles.filter(item=>{
+  let activeParticles=0;
+  for(const item of g.particles){
     item.life-=dt;
     item.x+=item.vx*dt;item.y+=item.vy*dt;item.z+=item.vz*dt;item.vy-=dt*4.8;
-    return item.life>0&&item.y>0;
-  });
+    if(item.life>0&&item.y>0)g.particles[activeParticles++]=item;
+  }
+  g.particles.length=activeParticles;
 }
 function refreshHud(){
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
@@ -867,7 +1050,12 @@ function refreshHud(){
   $("health-fill").style.width=(p.hp/p.max*100)+"%";
   $("banner").textContent=g.bannerUntil>g.time?g.banner:"";
   $("alert").textContent=g.alertUntil>g.time?g.alert:"";
+  const {count,until}=g.combo;
+  $("multikill").textContent=until>g.time?(count===2?"DOUBLE KILL":count===3?"TRIPLE KILL":count+"× MULTI KILL"):"";
   $("hitmarker").style.opacity=p.hitmark>g.time?"1":"0";
+  const direction=$("damage-direction");
+  direction.style.opacity=String(clamp((p.hurt-g.time)*2.5,0,1));
+  if(p.hurt>g.time)direction.style.rotate=(p.hitBearing-p.yaw)+"rad";
   $("vignette").style.setProperty("--hurt",String(clamp((p.hurt-g.time)*1.12,0,.68)));
   const optic=activeOptic(g);
   $("hud").dataset.optic=optic;
@@ -875,11 +1063,16 @@ function refreshHud(){
   $("weapon-class").textContent=p.reload>g.time?"Reloading…":
     def.type+(sight?" · "+sight.name:"")+(gun.level?" · Reforge "+gun.level:"");
   $("weapon-name").textContent=def.name;
-  $("mag").textContent=def.shape==="blade"?"—":gun.ammo;
-  $("reserve").textContent=def.shape==="blade"?(p.cool>g.time?"Swinging":"Ready"):gun.stock;
+  if(p.lethalEquipped){
+    $("weapon-class").textContent="Lethal equipment";
+    $("weapon-name").textContent=THROWABLES[p.lethalIndex].name;
+  }
+  $("mag").textContent=p.lethalEquipped?p.lethals[p.lethalIndex]:def.shape==="blade"?"—":gun.ammo;
+  $("reserve").textContent=p.lethalEquipped?"Charges":def.shape==="blade"?(p.cool>g.time?"Swinging":"Ready"):gun.stock;
   $("inventory").textContent="Shock "+p.charges+" · "+p.loadout.map((item,slot)=>
     key(Object.keys(SLOTS)[slot])+": "+(item?WEAPONS[item.id].name:"Empty")).join(" · ");
-  $("effects").textContent=[...Object.keys(p.perks).map(k=>PERKS[k].name),g.boosts.double>g.time?"2× credits":"",g.boosts.impact>g.time?"Overcharge":""].filter(Boolean).join(" · ");
+  const gum=activeGum(g);
+  $("effects").textContent=[gum?GUMS[gum].name+" "+Math.ceil(g.gum.until-g.time)+"s":"",...Object.keys(p.perks).map(k=>PERKS[k].name),g.boosts.double>g.time?"2× credits":"",g.boosts.impact>g.time?"Overcharge":"",g.boosts.sale>g.time?"Box Rush "+Math.ceil(g.boosts.sale-g.time)+"s":""].filter(Boolean).join(" · ");
   const target=nearby();
   $("prompt").textContent=target?(mediaTouch()?"":"["+displayKey(keyBindings.use)+"]  ")+label(target):"";
   updateBoxMarker(target);
@@ -911,10 +1104,12 @@ const focusables = 'button:not(:disabled), select, input';
 const key = action => displayKey(keyBindings[action]);
 const helpRows = () => [
   [[key("forward"),key("left"),key("back"),key("right")].join(" / "),"Move. Hold "+key("sprint")+" to sprint."],
+  [key("jump")+" / "+key("slide"),"Jump / slide while moving"],
   ["Mouse","Move the mouse to look. Left-click to fire or hold right-click to aim."],
+  [key("equipment"),"Equip or cycle lethals. Use Fire to throw."],
   [key("reload")+" / "+key("swap"),"Reload / swap firearms"],
   [[key("primary"),key("sidearm"),key("knife")].join(" / "),"Select primary, sidearm, or knife"],
-  [key("use")+" / "+key("melee"),"Use, buy, or repair / melee"],
+  [key("use")+" / "+key("melee"),"Use or buy. Hold to repair barricades. Melee kills earn extra credits."],
   [key("shock")+" / "+key("map"),"Shock charge / sector map"],
   ["Esc","Pause and release the mouse. Resume to capture it again."],
   ["Touch","Use the stick to move and drag the scene to look. Use the on-screen actions."]
@@ -951,7 +1146,7 @@ function qualityNote(){
 
   $("quality-note").textContent=qualityCopy[settings.quality]+" · changing the preset resets its lighting and AA options";
   $("aa-note").textContent=
-    "MSAA uses hardware samples where supported and supersampling on fallback. CSAA-style and EQAA-style combine sampling with edge filters. TAA reduces history during motion.";
+    "MSAA uses hardware samples where supported and supersampling on fallback. CSAA-style and EQAA-style combine sampling with edge filters.";
 }
 function updateBindingButtons(message){
   $("panel-content").querySelectorAll("[data-bind]").forEach(button=>{
@@ -969,7 +1164,7 @@ function sectorOverview(){
   const {size,cells}=map;
   const seen=new Map();
   for(const s of map.stations){
-    const marks={box:"B",power:"P",perk:"+",upgrade:"R",wall:"W",trap:"T"};
+    const marks={box:"B",gum:"G",power:"P",perk:"+",upgrade:"R",wall:"W",trap:"T"};
     if(s.type!=="box"||s.slot===box.slot)seen.set(placedMapIndex(s.x,s.z),marks[s.type]);
   }
   for(const d of map.doors)if(!d.open)seen.set(placedMapIndex(d.x,d.z),"D");
@@ -981,7 +1176,7 @@ function sectorOverview(){
     const terrainClass=ground==="shallows"?" flooded":ground==="grate"?" grated":TERRAIN[ground]?.outdoor?" outdoors":"";
     grid+='<span class="'+(cells[i]?'tile':'')+terrainClass+(mark?' mark':'')+'">'+mark+'</span>';
   }
-  return '<div class="sector-map" aria-hidden="true">'+grid+'</div><p class="map-legend">@ You · D Bulkhead · W Wall weapon · B Mystery box · P Power · + Perk · R Reforge · T Trap</p><p class="map-legend terrain-legend"><span>Open air</span><span>Water</span><span>Grating</span></p>';
+  return '<div class="sector-map" style="--map-columns:'+(size-2)+'" aria-hidden="true">'+grid+'</div><p class="map-legend">@ You · D Bulkhead · W Wall weapon · B Current mystery box · G Gum Machine · P Power · + Perk · R Reforge · T Trap</p><p class="map-legend terrain-legend"><span>Open air</span><span>Water</span><span>Grating</span></p>';
 }
 function showMenu(type){
   if(!menu)previousFocus=document.activeElement;
@@ -1078,6 +1273,11 @@ function pause(type="pause"){
 }
 function resume(){
   if(!game||game.ended)return;
+  if(renderer.gl.isContextLost()){
+    announce("Waiting for graphics recovery");
+    refreshHud();
+    return;
+  }
   if(releasePending&&mouseLocked())return;
   releasePending=false;
   logEvent("resume");
@@ -1162,11 +1362,12 @@ $("arena-difficulty").addEventListener("change",e=>{
   saveLocal("last-signal-settings",settings);
 });
 $("sector-list").addEventListener("keydown",e=>{
-  const direction={ArrowUp:-1,ArrowDown:1,ArrowLeft:-1,ArrowRight:1}[e.code];
+  const columns=Number(getComputedStyle(e.currentTarget).getPropertyValue("--arena-columns"))||1;
+  const direction={ArrowUp:-columns,ArrowDown:columns,ArrowLeft:-1,ArrowRight:1}[e.code];
   if(!direction)return;
   e.preventDefault();
-  const next=(chosen+direction+MAPS.length)%MAPS.length;
-  const button=$("sector-list").querySelector('[data-map="'+next+'"]');
+  const next=clamp(chosen+direction,0,MAPS.length-1);
+  const button=e.currentTarget.querySelector('[data-map="'+next+'"]');
   button.click();
   button.focus();
 });
@@ -1231,13 +1432,16 @@ document.addEventListener("keydown",e=>{
   const action=Object.keys(controls).find(id=>keyBindings[id]===e.code);
   if(action||["ArrowUp","ArrowDown","Digit1","Digit2"].includes(e.code))e.preventDefault();
   keys.add(e.code);
-  if(e.repeat&&action!=="use")return;
+  if(e.repeat)return;
+  if(action==="jump")game.player.jumpRequested=true;
+  if(action==="slide")game.player.slideRequested=true;
   if(action==="reload")reload();
   if(action==="swap")swap();
   if(Object.prototype.hasOwnProperty.call(SLOTS,action))selectSlot(SLOTS[action]);
   if(action==="melee")melee();
   if(action==="shock")discharge();
-  if(action==="use")interact(e.repeat);
+  if(action==="equipment")equipLethal();
+  if(action==="use")interact();
   if(action==="map")pause("map");
 });
 document.addEventListener("keyup",e=>keys.delete(e.code));
@@ -1249,16 +1453,22 @@ function look(dx,dy,multiplier=1){
 }
 canvas.addEventListener("contextmenu",e=>e.preventDefault());
 canvas.addEventListener("pointerdown",e=>{
-  if(!gameplay())return;
-  if(e.pointerType==="touch"){
-    touch.look={id:e.pointerId,x:e.clientX,y:e.clientY};
-    canvas.setPointerCapture(e.pointerId);
-    return;
+  if(!gameplay()||e.pointerType!=="touch")return;
+  e.preventDefault();
+  touch.look={id:e.pointerId,x:e.clientX,y:e.clientY};
+  canvas.setPointerCapture(e.pointerId);
+});
+// Mouse events report each button change, including a second button pressed while aiming.
+canvas.addEventListener("mousedown",e=>{
+  if(!gameplay()||e.sourceCapabilities?.firesTouchEvents)return;
+  if(e.button===2){
+    mouseAim=true;
+    updateAim();
   }
-  if(e.button===2){mouseAim=true;return;}
   if(e.button===0){
     if(!mouseLocked()&&captureState!=="blocked"){captureLook(true);return;}
     mouseFire=true;
+    updateAim();
     fire();
   }
 });
@@ -1281,10 +1491,13 @@ document.addEventListener("mousemove",e=>{
   if(hoverPosition)look(e.clientX-hoverPosition.x,e.clientY-hoverPosition.y);
   hoverPosition={x:e.clientX,y:e.clientY};
 });
-document.addEventListener("pointerup",e=>{
-  if(e.pointerType==="touch")return;
+document.addEventListener("mouseup",e=>{
+  if(e.sourceCapabilities?.firesTouchEvents)return;
   if(e.button===0)mouseFire=false;
-  if(e.button===2)mouseAim=false;
+  if(e.button===2){
+    mouseAim=false;
+    if(gameplay())updateAim();
+  }
 });
 document.addEventListener("pointerlockchange",()=>{
   const locked=mouseLocked();
@@ -1362,6 +1575,8 @@ document.querySelectorAll("[data-touch]").forEach(button=>{
     if(!gameplay())return;
     e.preventDefault();button.setPointerCapture(e.pointerId);
     const action=button.dataset.touch;
+    if(action==="jump")game.player.jumpRequested=true;
+    if(action==="slide")game.player.slideRequested=true;
     if(action==="use")interact();
     if(action==="reload")reload();
     if(action==="swap")swap();
@@ -1369,6 +1584,7 @@ document.querySelectorAll("[data-touch]").forEach(button=>{
     if(action==="melee")melee();
     if(action==="shoot"){touch.shoot=true;fire();}
     if(action==="shock")discharge();
+  if(action==="equipment")equipLethal();
     if(action==="aim"){
       touch.aim=!touch.aim;
       button.setAttribute("aria-pressed",String(touch.aim));
@@ -1379,17 +1595,18 @@ document.querySelectorAll("[data-touch]").forEach(button=>{
   button.addEventListener("pointercancel",stop);
 });
 function stopFrame(){
+  desktopGpuBusy=false;
+  desktopLastRender=null;
   frameToken++;
   if(frameHandle){
     if(frameHandle.kind==="display")window.cancelAnimationFrame?.(frameHandle.id);
     if(frameHandle.kind==="timer")clearTimeout(frameHandle.id);
     frameHandle=null;
   }
-  renderer?.resetTemporalHistory?.();
 }
 function resetFramePacing(resetResolution=false){
   stopFrame();
-  frameTime=0;renderTime=0;hudTime=0;sampleStart=null;
+  frameTime=null;simulationDebt=0;renderTime=0;hudTime=0;sampleStart=null;
   drawnFrames=0;
   refreshInterval=0;recoverySamples=0;
   if(resetResolution){resolutionStep=0;drawCost=0;}
@@ -1400,8 +1617,12 @@ function queueFrame(){
   if(frameHandle!==null||!gameplay())return;
   const token=frameToken,vsync=settings.vsync;
   const run=now=>{if(token===frameToken)frame(now);};
+  const uncappedDesktop=desktopBuild&&!vsync&&settings.fpsLimit===0;
   if(vsync)frameHandle={kind:"display",id:requestAnimationFrame(run)};
-  else if(settings.fpsLimit===0&&window.MessageChannel){
+  else if(uncappedDesktop&&desktopGpuBusy){
+    // Yield while the GPU drains rather than submitting another frame or spinning.
+    frameHandle={kind:"timer",id:setTimeout(()=>run(performance.now()),1)};
+  }else if(settings.fpsLimit===0&&window.MessageChannel){
     // Yield to the event loop without imposing a nested timer delay on Uncapped.
     if(!frameChannel){
       frameChannel=new window.MessageChannel();
@@ -1447,21 +1668,44 @@ function refreshEstimate(elapsed){
 function frame(now){
   frameHandle=null;
   if(!gameplay())return;
-  const elapsed=now-(frameTime||now);
-  const dt=Math.min(.055,elapsed/1000);
+  const elapsed=Math.max(0,now-(frameTime??now));
   refreshEstimate(elapsed);
   frameTime=now;
-  const steps=Math.max(1,Math.ceil(dt/.024));
-  for(let i=0;i<steps&&!game.ended;i++)update(dt/steps);
+  // Keep simulation work bounded even when rendering or polling the GPU uncapped.
+  simulationDebt=Math.min(.1,simulationDebt+elapsed/1000);
+  while(simulationDebt>=SIMULATION_STEP&&!game.ended){
+    simulationDebt-=SIMULATION_STEP;
+    update(SIMULATION_STEP);
+  }
   if(game.ended)return;
   const tolerance=settings.vsync?.8:.2;
-  if(sessionLog&&!sessionLog.endedAt&&elapsed>50)sessionLog.frames.slowCallbacks++;
-  if(now+tolerance>=renderTime){
+  const frames=sessionLog&&!sessionLog.endedAt?sessionLog.frames:null;
+  const uncappedDesktop=desktopBuild&&!settings.vsync&&settings.fpsLimit===0;
+  const fenceFrames=uncappedDesktop&&renderer.supportsFrameFence();
+  desktopGpuBusy=fenceFrames&&!renderer.previousFrameReady();
+  if(frames){
+    if(elapsed>50)frames.slowCallbacks++;
+    if(desktopBuild){
+      if(desktopGpuBusy)frames.gpuBusyCallbacks++;
+      frames.longestCallbackMs=Math.max(frames.longestCallbackMs,Math.round(elapsed*10)/10);
+    }
+  }
+  if(!desktopGpuBusy&&now+tolerance>=renderTime){
     const interval=settings.fpsLimit?1000/settings.fpsLimit:0;
     renderTime=interval&&renderTime&&now-renderTime<interval?renderTime+interval:now+interval;
     const started=performance.now();
     renderer.render(game,settings.quality,RESOLUTION_STEPS[resolutionStep],settings);
-    if(sessionLog&&!sessionLog.endedAt)sessionLog.frames.base++;
+    if(uncappedDesktop)renderer.markFrameSubmitted();
+    if(frames){
+      frames.base++;
+      if(desktopBuild){
+        if(desktopLastRender!==null){
+          const gap=Math.round((now-desktopLastRender)*10)/10;
+          frames.longestRenderGapMs=Math.max(frames.longestRenderGapMs,gap);
+        }
+        desktopLastRender=now;
+      }
+    }
     drawCost=drawCost*.88+(performance.now()-started)*.12;
     drawnFrames++;
   }
