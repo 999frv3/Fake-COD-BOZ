@@ -485,6 +485,9 @@ function updateEnemies(dt){
     if(e.window){
       if(e.window.boards>0&&g.time>=e.tear){
         e.window.boards--;
+        e.window.brokenAt=g.time;
+        if(e.window.repairedAt)e.window.repairedAt.length=e.window.boards;
+        particles(e.window.x,.78+e.window.boards*.361,e.window.z,[.55,.36,.21],4);
         e.reachUntil=g.time+.22;
         e.tear=g.time+(e.kind==="hunter"?.37:.63);
         if(distance<9)noise(650,.115,.14);
@@ -592,7 +595,11 @@ function pickup(item){
   if(item.kind==="double"){g.boosts.double=g.time+25;announce("Double credits · 25 seconds");}
   if(item.kind==="impact"){g.boosts.impact=g.time+18;announce("Overcharge · instant kills on ordinary undead",3.6);}
   if(item.kind==="repair"){
-    game.map.windows.forEach(window=>{window.boards=3;});
+    for(const window of g.map.windows){
+      window.repairedAt??=[];
+      for(let board=window.boards;board<3;board++)window.repairedAt[board]=g.time;
+      window.boards=3;
+    }
     announce("Repair kit · all barricades restored");
   }
   if(item.kind==="surge"){
@@ -606,6 +613,7 @@ function pickup(item){
 function reload(){
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
   if(p.lethalEquipped||def.shape==="blade"||p.reload>g.time||gun.ammo===def.mag||!gun.stock)return;
+  p.reloadBegan=g.time;
   p.reload=g.time+def.reload*(p.perks.hands||activeGum(g)==="hands"?.65:1);
   noise(1600,.10,.13);tone(125,72,.15,.08);
 }
@@ -650,6 +658,7 @@ function throwLethal(){
     x=tx;z=tz;
   }
   p.lethals[id]--;
+  p.thrownAt=g.time;
   p.cool=g.time+.76;
   g.throws.push({id,x,z,fromX:p.x,fromY:playerEyeHeight(p),fromZ:p.z,start:g.time,land:g.time+.48,tick:g.time+.48,left:THROWABLES[id].ticks});
   noise(680,.13,.13);
@@ -784,7 +793,7 @@ function nearby(){
 function label(s){
   if(!s)return "";
   const g=game,p=g.player,gun=current();
-  if(s.type==="door")return "Open bulkhead · "+number(s.cost);
+  if(s.type==="door")return s.openingAt!==undefined?"Bulkhead opening…":"Open bulkhead · "+number(s.cost);
   if(s.type==="window")return "Repair barricade · "+s.boards+"/3";
   if(s.type==="wall"){
     if(!p.loadout.some(x=>x?.id===s.id))return "Buy "+WEAPONS[s.id].name+" · "+number(s.cost)+" · "+controls[Object.keys(SLOTS)[purchaseSlot(p,s.id)]][0];
@@ -814,13 +823,15 @@ function interact(repeated=false){
   if(repeated&&p.repairAt>g.time)return;
   const s=nearby();
   if(!s||repeated&&s.type!=="window")return;
-  if(s.type==="door"&&spend(s.cost)){
-    s.open=true;makePath();announce("Bulkhead unlocked");
+  if(s.type==="door"&&s.openingAt===undefined&&spend(s.cost)){
+    s.openingAt=g.time;
+    announce("Bulkhead opening");
     noise(960,.20,.27);tone(140,57,.43,.17);
   }
   if(s.type==="window"&&p.repairAt<=g.time){
     p.repairAt=g.time+.42;
-    s.boards++;
+    (s.repairedAt??=[])[s.boards++]=g.time;
+    p.repairBegan=g.time;
     if(g.repairCredits<60){g.repairCredits+=15;earn(15);}
     noise(530,.085,.21);
     if(s.boards===3)announce("Barricade repaired");
@@ -829,11 +840,13 @@ function interact(repeated=false){
     const choices=Object.keys(GUMS);
     const id=choices[Math.floor(Math.random()*choices.length)];
     g.gum={id,until:g.time+GUM_DURATION,round:g.round};
+    s.dispensedAt=g.time;s.dispensedId=id;
     announce(GUMS[id].name+" · "+GUMS[id].info+" for "+GUM_DURATION+"s",4);
     chime();
   }
   if(s.type==="power"&&!g.power){
     g.power=true;
+    s.usedAt=g.time;
     announce("Power restored · perk stations and reforge bench online",4);
     chime();
   }
@@ -852,6 +865,7 @@ function interact(repeated=false){
   }
   if(s.type==="perk"&&(g.power||s.id==="recovery")&&!p.perks[s.id]&&!(s.id==="recovery"&&p.revives>=3)&&spend(PERKS[s.id].price)){
     p.perks[s.id]=true;
+    s.usedAt=g.time;
     if(s.id==="guard"){p.max=175;p.hp=175;}
     if(s.id==="recovery")p.revives=(p.revives||0)+1;
     announce(PERKS[s.id].name+" · "+PERKS[s.id].info);
@@ -864,6 +878,7 @@ function interact(repeated=false){
       if(gun.stock===def.reserve){announce("Ammo reserves full");return;}
       if(spend(800)){gun.stock=def.reserve;announce("Reforged weapon resupplied");chime();}
     }else if(spend(upgradePrice(gun))){
+      s.usedAt=g.time;
       gun.level++;gun.ammo=def.mag;gun.stock=def.reserve;p.reload=0;
       announce(def.name+" · Reforge "+gun.level+" / 3");chime();
     }
@@ -871,11 +886,11 @@ function interact(repeated=false){
   if(s.type==="box"){
     if(g.box.prize){
       equip(g.box.prize);
-      g.box.prize=null;g.box.until=0;
+      g.box.prize=null;g.box.until=0;g.box.closedAt=g.time;
     }else if(g.box.until<=g.time){
       const price=boxPrice(g);
       if(!spend(price))return;
-      g.box.paid=price;
+      g.box.paid=price;g.box.openedAt=g.time;g.box.closedAt=undefined;
       g.box.until=g.time+13;g.box.ready=g.time+1.55;g.box.rolls++;
       tone(310,640,.42,.13);tone(420,530,.42,.11,"triangle",.15);
     }
@@ -886,7 +901,7 @@ function boxTick(){
   if(b.ready&&g.time>=b.ready){
     b.ready=0;
     if(b.rolls%5===0){
-      b.slot=(b.slot+1)%g.map.boxes.length;b.until=0;
+      b.slot=(b.slot+1)%g.map.boxes.length;b.until=0;b.closedAt=undefined;
       g.points+=b.paid;
       announce("Mystery box relocated · roll refunded. Check the sector map.",4);
       tone(385,68,.7,.17,"sawtooth");
@@ -895,7 +910,7 @@ function boxTick(){
     b.prize=BOX_POOL[Math.floor(Math.random()*BOX_POOL.length)];
     chime();
   }
-  if(b.prize&&g.time>=b.until)b.prize=null;
+  if(b.prize&&g.time>=b.until){b.prize=null;b.closedAt=b.until;}
 }
 function tickTraps(){
   const g=game;
@@ -936,6 +951,14 @@ function update(dt){
   if(dt<=0)return;
   const g=game,p=g.player;
   g.time+=dt;
+  let opened=false;
+  for(const door of g.map.doors){
+    if(!door.open&&door.openingAt!==undefined&&g.time-door.openingAt>=DOOR_OPEN_TIME){
+      door.open=true;
+      opened=true;
+    }
+  }
+  if(opened)makePath();
   updateAim();
   const turn=Number(held("turnRight"))-Number(held("turnLeft"));
   const tilt=Number(held("lookUp"))-Number(held("lookDown"));

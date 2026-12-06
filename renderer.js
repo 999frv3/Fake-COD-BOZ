@@ -907,6 +907,10 @@ function bakeBounce(map,level){
   };
 }
 
+function animationProgress(time,started,duration,fallback=0){
+  return started===undefined?fallback:clamp((time-started)/duration,0,1);
+}
+
 class Renderer {
   constructor(canvas) {
     this.canvas=canvas;
@@ -1385,7 +1389,7 @@ class Renderer {
         for(let i=0;i<3;i++)g.box(0,.37+i*.062,-.270,.32,.024,.025,COAL,SURFACE.metal);
         if(type==="power"){
           g.box(-.14,.86,-.291,.093,.16,.058,COAL);
-          g.box(-.15,.88,-.344,.07,.045,.116,ORANGE,SURFACE.paint);
+
         }
       }
       if(type==="gum"){
@@ -1400,7 +1404,7 @@ class Renderer {
         for(const side of [-1,1]){
           g.box(0,.62,side*.285,.29,.23,.033,brass,SURFACE.metal);
           g.box(0,.58,side*.307,.19,.098,.025,COAL,SURFACE.paint);
-          g.box(.17,.74,side*.299,.075,.052,.045,chrome,SURFACE.metal);
+
         }
         const candy=[[.94,.24,.33],[.98,.69,.23],[.41,.84,.55],[.42,.66,.96],[.86,.59,.94]];
         const rim=pipeRing(10);
@@ -1510,21 +1514,59 @@ class Renderer {
     const inView=(x,z)=>((x-player.x)*forwardX+(z-player.z)*forwardZ)>-1.5;
     for(const d of map.doors){
       if(d.open||!inView(d.x,d.z))continue;
-      g.transform(d.x,0,d.z,d.axis===0?Math.PI/2:0);
+      const t=animationProgress(state.time,d.openingAt,DOOR_OPEN_TIME);
+      const offset=t*t*(3-2*t);
+      const axis=d.axis===0?Math.PI/2:0;
+      g.transform(d.x+Math.cos(axis)*offset,0,d.z-Math.sin(axis)*offset,axis);
       g.box(0,1.18,0,.83,2.36,.13,mul(map.spec.stripe,.69),SURFACE.paint);
       for(const y of [.34,1.15,2.18])g.box(0,y,0,.86,.078,.182,STEEL,SURFACE.metal);
       g.box(0,1.09,0,.055,2.17,.145,COAL,SURFACE.metal);
       g.box(.23,1.21,0,.15,.14,.205,OCHRE,SURFACE.paint);
     }
     for(const w of map.windows){
-      if(!w.boards||!inView(w.x,w.z))continue;
-      g.transform(w.x,0,w.z,w.axis===0?Math.PI/2:0);
-      for(let i=0;i<w.boards;i++){
-        const y=.72+i*.361,end=y+(i%2===0?.041:-.034);
+      if(!inView(w.x,w.z))continue;
+      const angle=w.axis===0?Math.PI/2:0;
+      const broken=state.time-w.brokenAt<.46;
+      for(let i=0;i<w.boards+Number(broken);i++){
+        const falling=i===w.boards;
+        const t=falling?animationProgress(state.time,w.brokenAt,.46):
+          animationProgress(state.time,w.repairedAt?.[i],BOARD_PLACE_TIME,1);
+        const entry=(1-t)**2;
+        const side=Math.sign((player.x-w.x)*Math.sin(angle)+(player.z-w.z)*Math.cos(angle))||1;
+        const depth=falling?t*.55:entry*.48*side;
+        const y=.72+i*.361+(falling?-1.05*t*t:-.48*entry);
+        const end=y+(i%2===0?.041:-.034);
+        g.transform(w.x+Math.sin(angle)*depth,0,w.z+Math.cos(angle)*depth,
+          angle,falling?t*.85:0,falling?t*.82:-entry*.6);
         const color=mul(WOOD,.92+i*.13);
-        for(const dz of [-.092,.092])g.face([-.437,y-.088,dz],[.437,end-.073,dz],[.438,end+.069,dz],[-.436,y+.081,dz],color,SURFACE.wood);
+        for(const dz of [-.092,.092])g.face([-.437,y-.088,dz],[.437,end-.073,dz],[.438,end+.069,dz],[-.436,end+.081,dz],color,SURFACE.wood);
         g.box(0,y+.075,0,.87,.034,.183,mul(WOOD,1.07),SURFACE.wood);
         for(const x of [-.33,.33])g.box(x,y,0,.024,.03,.19,STEEL,SURFACE.metal);
+      }
+    }
+    for(const station of map.stations||[]){
+      if(!inView(station.x,station.z)||gap(station,player)>16)continue;
+      const {x,z}=station;
+      if(station.type==="gum"){
+        const t=animationProgress(state.time,station.dispensedAt,GUM_DISPENSE_TIME,1);
+        for(const side of [-1,1]){
+          g.transform(x+.17,.74,z+side*.30,0,0,Math.PI*Math.sin(Math.PI*t)*side);
+          g.box(0,0,0,.075,.052,.045,STEEL,SURFACE.metal);
+        }
+        if(t<1){
+          const fall=clamp((t-.20)/.50,0,1);
+          g.transform(x,.55+.56*(1-fall)**2,z+(player.z>=z?1:-1)*(.04+.28*fall));
+          g.form(0,0,0,.11,.11,.11,GUM_COLORS[station.dispensedId],SURFACE.light,.87);
+        }
+      }else if(station.type==="power"){
+        const t=state.power?animationProgress(state.time,station.usedAt,.35,1):0;
+        g.transform(x-.15,.86,z-.32,0,0,t*1.55);
+        g.box(0,.048,0,.061,.122,.078,ORANGE,SURFACE.paint);
+      }
+      const pulse=1-animationProgress(state.time,station.usedAt,.85,1);
+      if(pulse>0){
+        g.transform(x,1.21,z);
+        g.box(0,0,-.32,.26,.05+.08*pulse,.022,mul(BLUE,1+pulse),SURFACE.light);
       }
     }
     const box=map.boxes[state.box.slot];
@@ -1535,24 +1577,30 @@ class Renderer {
       g.form(0,.34,0,1.08,.47,.71,WOOD,SURFACE.wood,1);
       g.box(0,.37,-.368,.5,.15,.027,STEEL,SURFACE.paint);
       g.box(0,.37,.368,.5,.15,.027,STEEL,SURFACE.paint);
-      g.form(0,opening?.81:.61,opening?.23:0,1.01,.13,.68,RUST,SURFACE.paint,.97);
+
       for(const x of [-.36,.36])g.box(x,.34,0,.071,.48,.68,STEEL,SURFACE.metal);
       g.box(0,.39,-.388,.34,.034,.023,mul(BLUE,pulse),SURFACE.light);
       g.box(0,.39,.388,.34,.034,.023,mul(BLUE,pulse),SURFACE.light);
       if(opening){
         const id=state.box.prize||BOX_POOL[Math.floor(state.time*12)%BOX_POOL.length];
-        const bob=.1*Math.sin(state.time*4);
-        displayGun(g,id,.97+bob,.02,.93);
+        const rise=animationProgress(state.time,state.box.openedAt,BOX_LID_TIME,1);
+        const bob=.07*Math.sin(state.time*4)*rise;
+        displayGun(g,id,.61+.36*rise+bob,.02,.64+.29*rise);
         g.box(0,.654,.05,.33,.025,.25,mul(BLUE,pulse),SURFACE.light);
       }else{
         g.box(0,.685,0,.25,.018,.044,BLUE,SURFACE.light);
         g.box(0,.685,0,.049,.018,.19,BLUE,SURFACE.light);
       }
+      const lift=opening?animationProgress(state.time,state.box.openedAt,BOX_LID_TIME,1):
+        1-animationProgress(state.time,state.box.closedAt,BOX_LID_TIME,1);
+      g.transform(box.x,.61,box.z+.325,0,lift*1.32);
+      g.form(0,0,-.325,1.01,.13,.68,RUST,SURFACE.paint,.97);
     }
     for(const trap of map.traps){
       if(trap.activeUntil<=state.time||!inView(trap.x,trap.z))continue;
       g.transform(trap.x,0,trap.z);
-      const glow=.57+Math.sin(state.time*23)*.18;
+      const ramp=Math.min(animationProgress(state.time,trap.activeUntil-15,.45),clamp((trap.activeUntil-state.time)/.6,0,1));
+      const glow=(.57+Math.sin(state.time*23)*.18)*ramp;
       for(let i=0;i<5;i++){
         const x=(i-2)*.18;
         g.box(x,.033,.13,.044,.021,.88,mul(BLUE,glow),SURFACE.light);
@@ -1656,7 +1704,8 @@ class Renderer {
     const stride=p.stride||0,run=(p.runBlend||0)*stride;
     const gait=p.gait||0,sliding=p.slideAmount||0;
     const swing=Math.sin(gait)*(.018+run*.025)*stride;
-    const bounce=(1-Math.cos(gait*2))*.5*(.018+run*.030)*stride;
+    const repair=Math.sin(Math.PI*animationProgress(state.time,p.repairBegan,BOARD_PLACE_TIME,1));
+    const bounce=(1-Math.cos(gait*2))*.5*(.018+run*.030)*stride+.14*repair;
     if(def.shape==="blade"){
       const time=clamp((p.slashEnd-state.time||0)/.28,0,1);
       const stroke=time>0?Math.sin(time*Math.PI):0;
@@ -1670,7 +1719,8 @@ class Renderer {
       return g;
     }
     const sight=weaponOptic(gun),aimed=activeOptic(state)==="reflex";
-    const dip=p.reload>state.time?.18+Math.sin((p.reload-state.time)*3)*.08:0;
+    const reload=p.reload>state.time?animationProgress(state.time,p.reloadBegan,p.reload-p.reloadBegan,1):1;
+    const dip=Math.sin(reload*Math.PI)*.24;
     const kick=Math.max(0,p.flash-state.time)*1.3;
     const [w,h,l]=def.compact?[.099,.086,.306]:GUN_PROFILES[def.shape],opticY=h*.61+.063;
     g.transform((aimed?0:.194+swing+sliding*.06)*Math.min(1,this.aspect),
@@ -1725,13 +1775,18 @@ class Renderer {
   }
   drawWeapon(state,optic){
     if(state.player.lethalEquipped){
-      const id=state.player.lethalIndex,pose="lethal/"+id;
-      if(this.cachedWeaponPose!==pose){
+      const id=state.player.lethalIndex;
+      const throwProgress=animationProgress(state.time,state.player.thrownAt,.42,1);
+      const sweep=Math.sin(Math.PI*throwProgress);
+      const pose=throwProgress===1?"lethal/"+id+"/"+Boolean(state.player.lethals[id]):"";
+      if(!pose||this.cachedWeaponPose!==pose){
         const geo=this.gunGeometry.reset();
-        geo.transform(.20,-.24,.59,-.21,.18);
+        geo.transform(.20-.10*sweep,-.24+.16*sweep,.59+.21*sweep,-.21-.37*sweep,.18+.7*sweep);
         geo.form(.025,-.09,-.08,.22,.18,.28,OPERATOR.glove,SURFACE.fabric,.84);
-        geo.form(0,.01,0,.15,.24,.14,THROWABLES[id].color,SURFACE.paint,.85);
-        geo.box(0,.145,0,.075,.065,.075,STEEL,SURFACE.metal);
+        if(throwProgress>.82&&state.player.lethals[id]){
+          geo.form(0,.01,0,.15,.24,.14,THROWABLES[id].color,SURFACE.paint,.85);
+          geo.box(0,.145,0,.075,.065,.075,STEEL,SURFACE.metal);
+        }
         this.weaponCount=this.upload(this.gunBuffer,geo,this.gl.DYNAMIC_DRAW);
         this.cachedWeaponPose=pose;
       }
@@ -1741,7 +1796,7 @@ class Renderer {
     if(optic&&optic!=="reflex")return;
     const p=state.player,slashing=p.slashEnd>state.time;
     const gun=slashing?p.loadout[SLOTS.knife]:p.loadout[p.slot];
-    const moving=p.stride>.001||p.slideAmount>.001||p.runBlend>.001||p.reload>state.time||p.flash>state.time||slashing;
+    const moving=p.stride>.001||p.slideAmount>.001||p.runBlend>.001||p.reload>state.time||p.flash>state.time||slashing||state.time-p.repairBegan<BOARD_PLACE_TIME;
     const pose=moving?"":[gun.id,gun.level,optic,this.aspect].join("/");
     if(!pose||pose!==this.cachedWeaponPose){
       this.weaponCount=this.upload(this.gunBuffer,this.weapon(state,gun),this.gl.DYNAMIC_DRAW);
