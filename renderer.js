@@ -1549,6 +1549,17 @@ class Renderer {
       g.form(0,0,0,.22,.21,.18,mul(c,.66),SURFACE.paint,.86);
       g.box(0,0,0,.262,.039,.238,c,SURFACE.light);
     }
+    for(const item of state.throws||[]){
+      const def=THROWABLES[item.id];
+      const t=clamp((state.time-item.start)/(item.land-item.start),0,1);
+      g.transform(item.fromX+(item.x-item.fromX)*t, item.fromY*(1-t)+Math.sin(t*Math.PI)*.85+.10,
+        item.fromZ+(item.z-item.fromZ)*t, t*4);
+      if(t<1)g.form(0,0,0,.125,.22,.125,def.color,SURFACE.paint,.86);
+      else for(let i=0;i<7;i++){
+        const angle=i*TAU/7, r=def.radius*.66;
+        g.form(Math.cos(angle)*r,.12,Math.sin(angle)*r,.16,.24,.16,def.color,SURFACE.light,.82);
+      }
+    }
     for(const particle of state.particles){
       if(!inView(particle.x,particle.z))continue;
       g.transform(particle.x,particle.y,particle.z);
@@ -1678,6 +1689,20 @@ class Renderer {
     return g;
   }
   drawWeapon(state,optic){
+    if(state.player.lethalEquipped){
+      const id=state.player.lethalIndex,pose="lethal/"+id;
+      if(this.cachedWeaponPose!==pose){
+        const geo=this.gunGeometry.reset();
+        geo.transform(.20,-.24,.59,-.21,.18);
+        geo.form(.025,-.09,-.08,.22,.18,.28,OPERATOR.glove,SURFACE.fabric,.84);
+        geo.form(0,.01,0,.15,.24,.14,THROWABLES[id].color,SURFACE.paint,.85);
+        geo.box(0,.145,0,.075,.065,.075,STEEL,SURFACE.metal);
+        this.weaponCount=this.upload(this.gunBuffer,geo,this.gl.DYNAMIC_DRAW);
+        this.cachedWeaponPose=pose;
+      }
+      this.draw(this.gunBuffer,this.weaponCount);
+      return;
+    }
     if(optic&&optic!=="reflex")return;
     const p=state.player,slashing=p.slashEnd>state.time;
     const gun=slashing?p.loadout[SLOTS.knife]:p.loadout[p.slot];

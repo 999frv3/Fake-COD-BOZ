@@ -86,6 +86,11 @@ const OPTICS={
   combat:{name:"Combat optic",fov:.69},
   precision:{name:"Precision scope",fov:.46}
 };
+const THROWABLES=[
+  {name:"Molotov", color:[.94,.37,.10], radius:2.05, damage:115, ticks:6},
+  {name:"Frag Grenade", color:[.48,.56,.30], radius:2.65, damage:610, ticks:1},
+  {name:"Arc Grenade", color:[.28,.79,.98], radius:3.2, damage:195, ticks:3}
+];
 const SLOTS={primary:0,sidearm:1,knife:2};
 function weaponSlot(id){
   const shape=WEAPONS[id].shape;

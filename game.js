@@ -20,7 +20,7 @@ const controls = {
   forward:["Move forward","KeyW"], back:["Move backward","KeyS"], left:["Strafe left","KeyA"], right:["Strafe right","KeyD"],
   sprint:["Sprint","ShiftLeft"], jump:["Jump","Space"], slide:["Slide","KeyC"], fire:["Fire (keyboard)","KeyX"], aim:["Aim (keyboard)","KeyZ"],
   use:["Use / buy / repair","KeyE"], reload:["Reload","KeyR"], swap:["Swap weapons","KeyQ"],
-  primary:["Primary slot","Digit1"], sidearm:["Secondary slot","Digit2"], knife:["Knife slot","Digit3"],
+  primary:["Primary slot","Digit1"], sidearm:["Secondary slot","Digit2"], knife:["Knife slot","Digit3"], equipment:["Lethal equipment / cycle","Digit4"],
   melee:["Quick melee","KeyF"], shock:["Shock charge","KeyG"], map:["Sector map","KeyM"],
   turnLeft:["Look left","ArrowLeft"], turnRight:["Look right","ArrowRight"],
   lookUp:["Look up","PageUp"], lookDown:["Look down","PageDown"]
@@ -284,9 +284,9 @@ function start(spec=MAPS[chosen]){
     queued:0,waveSize:0,nextSpawn:0,path:null,pathCell:-1,aim:false,
     gum:{id:null,until:0,round:0},combo:{count:0,last:-Infinity,until:0},
     kills:0,cleared:0,earned:0,points:difficulty.credits,repairCredits:0,
-    enemies:[],drops:[],particles:[],power:false,box:{slot:0,rolls:0,until:0,ready:0,prize:null},
+    enemies:[],drops:[],particles:[],throws:[],power:false,box:{slot:0,rolls:0,until:0,ready:0,prize:null},
     alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0,sale:0},
-    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,stride:0,gait:0,runBlend:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,repairAt:0},
+    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,stride:0,gait:0,runBlend:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,lethals:[1,1,1],lethalIndex:0,lethalEquipped:false,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,repairAt:0},
     ended:false
   };
   closeMenu(false);
@@ -314,6 +314,7 @@ function start(spec=MAPS[chosen]){
 function startRound(first=false){
   const g=game;
   g.round++;
+  if(!first)g.player.lethals=g.player.lethals.map(count=>Math.min(2,count+1));
   logEvent("round started");
   saveSession();
   g.stage="prep";
@@ -604,7 +605,7 @@ function pickup(item){
 }
 function reload(){
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
-  if(def.shape==="blade"||p.reload>g.time||gun.ammo===def.mag||!gun.stock)return;
+  if(p.lethalEquipped||def.shape==="blade"||p.reload>g.time||gun.ammo===def.mag||!gun.stock)return;
   p.reload=g.time+def.reload*(p.perks.hands||activeGum(g)==="hands"?.65:1);
   noise(1600,.10,.13);tone(125,72,.15,.08);
 }
@@ -625,7 +626,52 @@ function hitTest(yaw,pitch,max){
   }
   return match;
 }
+function equipLethal(){
+  const p=game.player;
+  if(p.lethalEquipped)p.lethalIndex=(p.lethalIndex+1)%THROWABLES.length;
+  p.lethalEquipped=true;
+  p.reload=0;p.slashEnd=0;
+  updateAim();
+  refreshHud();
+}
+function throwLethal(){
+  const g=game,p=g.player,id=p.lethalIndex;
+  if(p.cool>g.time)return;
+  if(!p.lethals[id]){
+    if(p.dry<=g.time){announce("Out of "+THROWABLES[id].name+" charges");p.dry=g.time+.85;}
+    return;
+  }
+  const dx=Math.sin(p.yaw),dz=Math.cos(p.yaw);
+  const range=clamp(5.4+p.pitch*4,1.3,8.5);
+  let x=p.x,z=p.z;
+  for(let d=.18;d<=range;d+=.18){
+    const tx=p.x+dx*d,tz=p.z+dz*d;
+    if(!canWalk(tx,tz,.08,false))break;
+    x=tx;z=tz;
+  }
+  p.lethals[id]--;
+  p.cool=g.time+.76;
+  g.throws.push({id,x,z,fromX:p.x,fromY:playerEyeHeight(p),fromZ:p.z,start:g.time,land:g.time+.48,tick:g.time+.48,left:THROWABLES[id].ticks});
+  noise(680,.13,.13);
+}
+function tickLethals(){
+  const g=game;
+  g.throws=g.throws.filter(item=>{
+    if(g.time<item.tick)return true;
+    const def=THROWABLES[item.id];
+    if(item.tick===item.land)noise(item.id===1?760:490,.24,.34);
+    for(const enemy of g.enemies.slice()){
+      if(gap(item,enemy)<def.radius&&visible(item.x,item.z,enemy.x,enemy.z)){
+        strike(enemy,def.damage+g.round*(def.ticks===1?7:2),false);
+      }
+    }
+    particles(item.x,.27,item.z,def.color,item.left===def.ticks?14:6);
+    item.tick=g.time+.60;
+    return --item.left>0;
+  });
+}
 function fire(){
+  if(game.player.lethalEquipped){throwLethal();return;}
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
   if(def.shape==="blade"){melee();return;}
   if(p.reload>g.time||p.cool>g.time)return;
@@ -688,11 +734,12 @@ function discharge(){
 }
 function selectSlot(slot){
   const g=game,p=g.player;
-  if(p.slot===slot)return;
+  if(p.slot===slot&&!p.lethalEquipped)return;
   if(!p.loadout[slot]){
     announce("Primary slot empty · buy a wall weapon or use the mystery box");
     return;
   }
+  p.lethalEquipped=false;
   p.slot=slot;p.reload=0;p.slashEnd=0;p.cool=g.time+.19;
   tone(215,128,.09,.09);
 }
@@ -883,7 +930,7 @@ function updateBoxMarker(target){
   }
 }
 function updateAim(){
-  game.aim=WEAPONS[current().id].shape!=="blade"&&(mouseAim||touch.aim||held("aim"));
+  game.aim=!game.player.lethalEquipped&&WEAPONS[current().id].shape!=="blade"&&(mouseAim||touch.aim||held("aim"));
 }
 function update(dt){
   if(dt<=0)return;
@@ -945,6 +992,7 @@ function update(dt){
   if(!g.path||g.pathCell!==placedMapIndex(p.x,p.z))makePath();
   boxTick();
   tickTraps();
+  if(g.throws.length)tickLethals();
   wave(dt);
   if(g.ended)return;
   updateEnemies(dt);
@@ -985,8 +1033,12 @@ function refreshHud(){
   $("weapon-class").textContent=p.reload>g.time?"Reloading…":
     def.type+(sight?" · "+sight.name:"")+(gun.level?" · Reforge "+gun.level:"");
   $("weapon-name").textContent=def.name;
-  $("mag").textContent=def.shape==="blade"?"—":gun.ammo;
-  $("reserve").textContent=def.shape==="blade"?(p.cool>g.time?"Swinging":"Ready"):gun.stock;
+  if(p.lethalEquipped){
+    $("weapon-class").textContent="Lethal equipment";
+    $("weapon-name").textContent=THROWABLES[p.lethalIndex].name;
+  }
+  $("mag").textContent=p.lethalEquipped?p.lethals[p.lethalIndex]:def.shape==="blade"?"—":gun.ammo;
+  $("reserve").textContent=p.lethalEquipped?"Charges":def.shape==="blade"?(p.cool>g.time?"Swinging":"Ready"):gun.stock;
   $("inventory").textContent="Shock "+p.charges+" · "+p.loadout.map((item,slot)=>
     key(Object.keys(SLOTS)[slot])+": "+(item?WEAPONS[item.id].name:"Empty")).join(" · ");
   const gum=activeGum(g);
@@ -1024,6 +1076,7 @@ const helpRows = () => [
   [[key("forward"),key("left"),key("back"),key("right")].join(" / "),"Move. Hold "+key("sprint")+" to sprint."],
   [key("jump")+" / "+key("slide"),"Jump / slide while moving"],
   ["Mouse","Move the mouse to look. Left-click to fire or hold right-click to aim."],
+  [key("equipment"),"Equip or cycle lethals. Use Fire to throw."],
   [key("reload")+" / "+key("swap"),"Reload / swap firearms"],
   [[key("primary"),key("sidearm"),key("knife")].join(" / "),"Select primary, sidearm, or knife"],
   [key("use")+" / "+key("melee"),"Use or buy. Hold to repair barricades. Melee kills earn extra credits."],
@@ -1357,6 +1410,7 @@ document.addEventListener("keydown",e=>{
   if(Object.prototype.hasOwnProperty.call(SLOTS,action))selectSlot(SLOTS[action]);
   if(action==="melee")melee();
   if(action==="shock")discharge();
+  if(action==="equipment")equipLethal();
   if(action==="use")interact();
   if(action==="map")pause("map");
 });
@@ -1500,6 +1554,7 @@ document.querySelectorAll("[data-touch]").forEach(button=>{
     if(action==="melee")melee();
     if(action==="shoot"){touch.shoot=true;fire();}
     if(action==="shock")discharge();
+  if(action==="equipment")equipLethal();
     if(action==="aim"){
       touch.aim=!touch.aim;
       button.setAttribute("aria-pressed",String(touch.aim));
