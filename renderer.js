@@ -970,10 +970,9 @@ const RAY_RECONSTRUCTION = `
       float energy=fade/(1.0+d2*.36);
       float visibility=1.0;
       if(rayShadows>.5){
-        // Three points on the fixture provide a stable penumbra.
-        vec3 span=vec3(.29,0.0,.075);
-        visibility=fixtureVisibility(origin,center)*.44
-          +(fixtureVisibility(origin,center-span)+fixtureVisibility(origin,center+span))*.28;
+        // Two points across the fixture retain a penumbra with less ray work.
+        vec3 span=vec3(.24,0.0,.06);
+        visibility=(fixtureVisibility(origin,center-span)+fixtureVisibility(origin,center+span))*.5;
       }
       float lambert=energy*cosine;
       unoccluded+=lambert;
@@ -1021,7 +1020,7 @@ const RAY_RECONSTRUCTION = `
         float fixture=info.a*exp(-dot(local,local)*15.0);
         return rayWall*(.27+info.b*.42)+rayTint*fixture*1.3;
       }
-      if(edge>13.0||y>rayCeiling+.1&&direction.y>0.0)break;
+      if(edge>10.0||y>rayCeiling+.1&&direction.y>0.0)break;
       previous=info;
       if(side.x<side.y){t=side.x;side.x+=travel.x;cell.x+=stepDir.x;}
       else{t=side.y;side.y+=travel.y;cell.y+=stepDir.y;}
@@ -1033,14 +1032,11 @@ const RAY_RECONSTRUCTION = `
     vec3 reflected=reflect(incoming,normal);
     vec3 axis=abs(reflected.y)>.9?vec3(1,0,0):vec3(0,1,0);
     vec3 tangent=normalize(cross(axis,reflected))*roughness;
-    vec3 bitangent=cross(reflected,tangent);
     vec3 origin=worldPoint+normal*.024;
     // Spatially integrate a roughness cone. No previous-frame color is sampled.
-    vec3 radiance=traceRadiance(origin,reflected)*.40;
-    radiance+=traceRadiance(origin,normalize(reflected+tangent))*.15;
-    radiance+=traceRadiance(origin,normalize(reflected-tangent))*.15;
-    radiance+=traceRadiance(origin,normalize(reflected+bitangent))*.15;
-    radiance+=traceRadiance(origin,normalize(reflected-bitangent))*.15;
+    vec3 radiance=traceRadiance(origin,reflected)*.50;
+    radiance+=traceRadiance(origin,normalize(reflected+tangent))*.25;
+    radiance+=traceRadiance(origin,normalize(reflected-tangent))*.25;
     float grazing=pow(1.0-clamp(dot(-incoming,normal),0.0,1.0),4.0);
     return radiance*mix(.25,.85,grazing);
   }
@@ -1116,11 +1112,11 @@ class Renderer {
           float mist=1.0-exp(-max(viewPosition.z,0.0)*.033);
           vec3 water=shade*(.94+.16*ripple)+vec3(.45,.58,.59)*reflection;
           #ifdef RECONSTRUCT_RAYS
-          if(rayMode>.5&&viewPosition.z<16.0){
+          if(rayMode>.5&&viewPosition.z<13.0){
             vec3 waterNormal=normalize(vec3(.10*cos(p.x*12.0+p.y*4.2-waterTime*2.1),1.0,.082*cos(p.y*16.0-p.x*3.4+waterTime*1.4)));
             vec3 viewDir=normalize(rayEye-worldPoint);
             vec3 light=fixtureLight(worldPoint+vec3(0,.035,0),waterNormal,viewDir,.74);
-            float weight=1.0-smoothstep(11.0,16.0,viewPosition.z);
+            float weight=1.0-smoothstep(9.0,13.0,viewPosition.z);
             float blocked=max(0.0,light.z-light.x);
             water=mix(water,water*(1.0-min(blocked*.85,.38))+
               reconstructedLight(waterNormal,.18)*.58+rayTint*light.y*.72,weight);
@@ -1151,7 +1147,7 @@ class Renderer {
           base+=wet*vec3(.93,.87,.75);
         }
         #ifdef RECONSTRUCT_RAYS
-        if(rayMode>.5&&depth<16.0&&tile!=3.0&&dot(faceNormal,faceNormal)>1e-14){
+        if(rayMode>.5&&depth<13.0&&tile!=3.0&&dot(faceNormal,faceNormal)>1e-14){
           vec3 normal=normalize(faceNormal);
           vec3 viewDir=normalize(rayEye-worldPoint);
           if(dot(normal,viewDir)<0.0)normal=-normal;
@@ -1170,7 +1166,7 @@ class Renderer {
           // Retain bright highlights without clipping their color channels.
           vec3 excess=max(shaded-vec3(.72),vec3(0.0));
           shaded=min(shaded,vec3(.72))+excess/(1.0+excess*2.4);
-          base=mix(base,shaded,1.0-smoothstep(11.0,16.0,depth));
+          base=mix(base,shaded,1.0-smoothstep(9.0,13.0,depth));
         }
         #else
         if(tile==2.0&&rayMode>.5){
