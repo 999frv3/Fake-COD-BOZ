@@ -1685,7 +1685,8 @@ class Renderer {
     for(const side of [-1,1]){
       const phase=gait+(side===1?Math.PI:0);
       const swing=Math.sin(phase)*stride*(.26+run*.15);
-      const stepLift=Math.max(0,Math.cos(phase))*stride*(.12+run*.12);
+      const rise=Math.max(0,Math.cos(phase));
+      const stepLift=stride*(.12*rise*(1-run)+.105*rise*rise*run);
       const hip=[side*.17,.84-slide*.36,-.13];
       const knee=[side*.19,.46+slide*.045+(1-slide)*stepLift*.45,.18+slide*.50+(1-slide)*swing*.53];
       const footZ=(.25+swing+(airborne?.1:0))*(1-slide)+(.96+side*.12)*slide;
@@ -1703,9 +1704,9 @@ class Renderer {
     const def=WEAPONS[gun.id];
     const stride=p.stride||0,run=(p.runBlend||0)*stride;
     const gait=p.gait||0,sliding=p.slideAmount||0;
-    const swing=Math.sin(gait)*(.018+run*.025)*stride;
+    const swing=Math.sin(gait)*(.018+run*.012)*stride;
     const repair=Math.sin(Math.PI*animationProgress(state.time,p.repairBegan,BOARD_PLACE_TIME,1));
-    const bounce=(1-Math.cos(gait*2))*.5*(.018+run*.030)*stride+.14*repair;
+    const bounce=(1-Math.cos(gait*2))*.5*(.018-run*.009)*stride+.14*repair;
     if(def.shape==="blade"){
       const time=clamp((p.slashEnd-state.time||0)/.28,0,1);
       const stroke=time>0?Math.sin(time*Math.PI):0;

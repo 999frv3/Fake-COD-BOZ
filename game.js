@@ -1004,7 +1004,8 @@ function update(dt){
   p.stride=clamp(p.stride+(stride-p.stride)*(1-Math.exp(-dt*13)),0,1);
   const running=sprint&&!g.aim&&p.stride>.04&&stride>.08;
   p.runBlend+=((running?1:0)-p.runBlend)*(1-Math.exp(-dt*12));
-  if(stride>0)p.gait=(p.gait+traveled*8.5)%TAU;
+  const gaitRate=8.5-4.1*p.runBlend;
+  if(stride>0)p.gait=(p.gait+traveled*gaitRate)%TAU;
   if(g.time-p.lastHurt>3.6&&p.hp>0)p.hp=Math.min(p.max,p.hp+dt*20);
   if(p.reload&&p.reload<=g.time){
     const gun=current(),amount=Math.min(WEAPONS[gun.id].mag-gun.ammo,gun.stock);
