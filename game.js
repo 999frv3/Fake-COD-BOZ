@@ -66,6 +66,7 @@ for(const [id,min,max] of [["volume",0,1],["sensitivity",.35,2.25]]){
   settings[id]=Number.isFinite(settings[id])?clamp(settings[id],min,max):defaults[id];
 }
 for(const id of ["vsync","adaptive","showFps","ao","reflections"])if(typeof settings[id]!=="boolean")settings[id]=defaults[id];
+if(settings.aa==="taa")settings.aa="fxaa";
 const selectValues={
   lighting:["soft","balanced","cinematic"],rt:["off","low","high"],sharpness:["off","soft","strong"],
   shadows:["off","contact","projected"],aa:Object.keys(AA_MODES),volumetric:["off","low","high"]
@@ -1033,7 +1034,7 @@ function qualityNote(){
 
   $("quality-note").textContent=qualityCopy[settings.quality]+" · changing the preset resets its lighting and AA options";
   $("aa-note").textContent=
-    "MSAA uses hardware samples where supported and supersampling on fallback. CSAA-style and EQAA-style combine sampling with edge filters. TAA reduces history during motion.";
+    "MSAA uses hardware samples where supported and supersampling on fallback. CSAA-style and EQAA-style combine sampling with edge filters.";
 }
 function updateBindingButtons(message){
   $("panel-content").querySelectorAll("[data-bind]").forEach(button=>{
@@ -1479,7 +1480,6 @@ function stopFrame(){
     if(frameHandle.kind==="timer")clearTimeout(frameHandle.id);
     frameHandle=null;
   }
-  renderer?.resetTemporalHistory?.();
 }
 function resetFramePacing(resetResolution=false){
   stopFrame();

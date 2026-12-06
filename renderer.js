@@ -479,13 +479,13 @@ class ImagePass {
     gl.attachShader(this.program,compile(gl,gl.FRAGMENT_SHADER,`
       precision mediump float;
       varying vec2 uv;
-      uniform sampler2D scene,history;
+      uniform sampler2D scene;
       uniform vec2 texel,resolveStep;
-      uniform float antialias,resolveMode,historyWeight,sharp;
+      uniform float antialias,resolveMode,sharp;
       float luminance(vec3 rgb){return dot(rgb,vec3(.299,.587,.114));}
       void main(){
         vec3 c=texture2D(scene,uv).rgb;
-        if(antialias<.5&&resolveMode<.5&&historyWeight<.01&&sharp<.01){
+        if(antialias<.5&&resolveMode<.5&&sharp<.01){
           gl_FragColor=vec4(c,1.0);
           return;
         }
@@ -524,13 +524,6 @@ class ImagePass {
           vec3 high=max(c,max(max(n,s),max(w,e)));
           result=clamp(result+(c-average)*sharp,low,high);
         }
-        if(historyWeight>.01){
-          vec3 previous=texture2D(history,uv).rgb;
-          vec3 lo=min(c,min(min(n,s),min(w,e)));
-          vec3 hi=max(c,max(max(n,s),max(w,e)));
-          float reject=1.0-smoothstep(.065,.21,abs(luminance(previous)-luminance(result)));
-          result=mix(result,clamp(previous,lo,hi),historyWeight*reject);
-        }
         gl_FragColor=vec4(result,1.0);
       }
     `));
@@ -540,8 +533,6 @@ class ImagePass {
     this.texel=gl.getUniformLocation(this.program,"texel");
     this.antialias=gl.getUniformLocation(this.program,"antialias");
     this.scene=gl.getUniformLocation(this.program,"scene");
-    this.history=gl.getUniformLocation(this.program,"history");
-    this.historyWeight=gl.getUniformLocation(this.program,"historyWeight");
     this.sharp=gl.getUniformLocation(this.program,"sharp");
     this.resolveMode=gl.getUniformLocation(this.program,"resolveMode");
     this.resolveStep=gl.getUniformLocation(this.program,"resolveStep");
@@ -632,7 +623,7 @@ class ImagePass {
       gl.blitFramebuffer(0,0,this.width,this.height,0,0,this.width,this.height,gl.COLOR_BUFFER_BIT,gl.NEAREST);
     }
   }
-  present(output,historyWeight,fsr){
+  present(output,fsr){
     const {screenWidth:width,screenHeight:height,mode,sharpness}=output;
     const gl=this.gl;
     this.resolve();
@@ -650,50 +641,14 @@ class ImagePass {
     gl.enableVertexAttribArray(this.corner);
     gl.vertexAttribPointer(this.corner,2,gl.FLOAT,false,0,0);
     gl.uniform1i(this.scene,0);
-    gl.uniform1i(this.history,1);
     gl.uniform2f(this.texel,1/this.width,1/this.height);
     gl.uniform2f(this.resolveStep,1/width,1/height);
     gl.uniform1f(this.antialias,mode.edge||0);
     gl.uniform1f(this.resolveMode,mode.resolve||0);
-    gl.uniform1f(this.historyWeight,this.historyValid?historyWeight:0);
     gl.uniform1f(this.sharp,sharpness);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D,this.historyTexture||this.color);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST);
-    if(mode.temporal)this.storeHistory(width,height);
-  }
-  storeHistory(width,height){
-    const gl=this.gl;
-    if(!this.historyTexture){
-      this.historyTexture=gl.createTexture();
-      if(!this.historyTexture)return;
-      gl.bindTexture(gl.TEXTURE_2D,this.historyTexture);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    }else{
-      gl.bindTexture(gl.TEXTURE_2D,this.historyTexture);
-    }
-    // The canvas is opaque, so use an RGB history texture for framebuffer copies.
-    if(width!==this.historyWidth||height!==this.historyHeight){
-      gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGB,0,0,width,height,0);
-      this.historyWidth=width;
-      this.historyHeight=height;
-    }else{
-      gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,width,height);
-    }
-    this.historyValid=true;
-  }
-  releaseHistory(){
-    if(!this.historyTexture)return;
-    this.gl.deleteTexture(this.historyTexture);
-    this.historyTexture=null;
-    this.historyValid=false;
-    this.historyWidth=0;
-    this.historyHeight=0;
   }
 }
 
@@ -962,14 +917,13 @@ class Renderer {
     this.gl=gl;
     this.webgl2=Boolean(modern);
     this.multisample=Boolean(modern&&typeof gl.renderbufferStorageMultisample==="function");
-    this.temporal=null;
     const vertex=compile(gl,gl.VERTEX_SHADER,`
       attribute vec3 position;
       attribute vec3 color;
       attribute float material;
       attribute vec2 texCoord;
       uniform vec3 camera, right, up, forward;
-      uniform vec2 zoom, jitter;
+      uniform vec2 zoom;
       varying vec3 shade, viewPosition, worldPoint;
       varying vec2 uv;
       varying float mat;
@@ -977,7 +931,7 @@ class Renderer {
         vec3 diff=position-camera;
         vec3 rel=vec3(dot(diff,right),dot(diff,up),dot(diff,forward));
         // Keep the whole outdoor enclosure within the ~113 unit far clip.
-        gl_Position=vec4(rel.xy*zoom+rel.z*jitter,rel.z*1.00075-.085,rel.z);
+        gl_Position=vec4(rel.xy*zoom,rel.z*1.00075-.085,rel.z);
         shade=color;mat=material;viewPosition=rel;uv=texCoord;worldPoint=position;
       }`);
     const fragment=compile(gl,gl.FRAGMENT_SHADER,`
@@ -1047,7 +1001,7 @@ class Renderer {
     this.attr={};
     this.uniform={};
     ["position","color","material","texCoord"].forEach(k=>{this.attr[k]=gl.getAttribLocation(p,k);gl.enableVertexAttribArray(this.attr[k]);});
-    ["camera","right","up","forward","zoom","jitter","fog","flash","atlas","lamp","materialDetail","wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime"].forEach(k=>this.uniform[k]=gl.getUniformLocation(p,k));
+    ["camera","right","up","forward","zoom","fog","flash","atlas","lamp","materialDetail","wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime"].forEach(k=>this.uniform[k]=gl.getUniformLocation(p,k));
     this.atlas=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.atlas);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([183,183,183,255]));
@@ -1106,8 +1060,7 @@ class Renderer {
     const base=Math.min(preset.scale,preset.width/w,Math.sqrt(preset.pixelLimit/(w*h)));
     const profile=FSR1_PRESETS[options.fsrPreset]||FSR1_PRESETS.off;
     const fsr=profile!==FSR1_PRESETS.off&&this.fsrSupported();
-    const modeId=options.aa||"off";
-    let mode=AA_MODES[modeId]||AA_MODES.off;
+    let mode=AA_MODES[options.aa]||AA_MODES.off;
     const sharpness=fsr?0:({off:0,soft:.25,strong:.54}[options.sharpness]||0);
     // Spatial reconstruction replaces shader AA and sharpening. Hardware MSAA can still resolve before EASU.
     if(fsr)mode=mode.samples?{samples:mode.samples}:AA_MODES.off;
@@ -1168,26 +1121,7 @@ class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER,usePost?this.post.drawTarget():null);
     gl.viewport(0,0,sceneWidth,sceneHeight);
     this.aspect=sceneWidth/sceneHeight;
-    return usePost?{screenWidth,screenHeight,sceneWidth,sceneHeight,mode,modeId,sharpness,fsr}:null;
-  }
-  temporalFrame(state,output){
-    if(!output?.mode.temporal){
-      this.temporal=null;
-      this.post?.releaseHistory();
-      return {x:0,y:0,weight:0};
-    }
-    const {player:p}=state;
-    const key=[output.modeId,output.sceneWidth,output.sceneHeight,output.screenWidth,output.screenHeight,worldFov(state),p.loadout[p.slot].id].join("/");
-    const previous=this.temporal;
-    const motion=previous?Math.hypot(p.x-previous.x,p.z-previous.z)+
-      Math.abs(Math.sin((p.yaw-previous.yaw)*.5))*4+Math.abs(p.pitch-previous.pitch)*2:1;
-    const continuous=previous?.key===key&&previous.map===state.map&&
-      state.time>=previous.time&&state.time-previous.time<.12;
-    const frame=continuous?(previous.frame+1)%8:0;
-    const weight=continuous&&p.flash<=state.time?Math.max(0,.83-motion*34):0;
-    this.temporal={key,frame,map:state.map,time:state.time,x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch};
-    const jitter=[[-.25,-.33],[.25,.33],[-.375,.11],[.125,-.44],[-.125,.44],[.375,-.11],[-.4375,-.22],[.4375,.22]][frame];
-    return {x:jitter[0]*2/output.sceneWidth,y:jitter[1]*2/output.sceneHeight,weight};
+    return usePost?{screenWidth,screenHeight,sceneWidth,sceneHeight,mode,sharpness,fsr}:null;
   }
   upload(buffer,geo,usage){
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER,buffer);
@@ -1454,7 +1388,6 @@ class Renderer {
       }
       if(type==="box")g.form(0,.046,0,1.06,.092,.77,STEEL,SURFACE.metal,1);
     }
-    this.resetTemporalHistory();
     this.staticCount=this.upload(this.staticBuffer,g,this.gl.STATIC_DRAW);
     this.buildEffects(map,tall);
   }
@@ -1740,10 +1673,6 @@ class Renderer {
     }
     this.draw(this.gunBuffer,this.weaponCount);
   }
-  resetTemporalHistory(){
-    this.temporal=null;
-    if(this.post)this.post.historyValid=false;
-  }
   rayReflections(state,active){
     const gl=this.gl,u=this.uniform,p=state.player;
     gl.uniform1f(u.rayMode,Number(active));
@@ -1764,7 +1693,6 @@ class Renderer {
   render(state,quality,adaptiveScale=1,options=EFFECT_PRESETS[quality]) {
     const gl=this.gl,p=state.player;
     const output=this.resize(quality,adaptiveScale,options);
-    const temporal=this.temporalFrame(state,output);
     gl.useProgram(this.program);
     gl.bindTexture(gl.TEXTURE_2D,this.atlas);
     if(!this.atlasUploaded&&atlasImage.complete&&atlasImage.naturalWidth){
@@ -1777,13 +1705,11 @@ class Renderer {
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const flash=p.flash>state.time?1:0;
     const optic=activeOptic(state);
-    const bob=optic?0:Math.cos((p.gait||0)*2)*(p.stride||0)*(.014+(p.runBlend||0)*.025);
     gl.uniform1f(this.uniform.waterTime,state.time%(TAU*10));
     gl.uniform1f(this.uniform.wetHighlights,Number(options.reflections));
     gl.uniform1f(this.uniform.materialDetail,[.84,.95,1,1.09][this.detail]);
-    gl.uniform2f(this.uniform.jitter,temporal.x,temporal.y);
     const fov=worldFov(state);
-    const eye=playerEyeHeight(p)+bob;
+    const eye=playerEyeHeight(p);
     this.view([p.x,eye,p.z],p.yaw,p.pitch,fov,fog,flash);
     this.rayReflections(state,options.rt==="high");
     gl.uniform1f(this.uniform.lamp,this.detail>0?1:.75);
@@ -1797,6 +1723,6 @@ class Renderer {
     this.view([0,0,0],0,0,1.26,[.07,.065,.058],flash);
     gl.uniform1f(this.uniform.lamp,.48);
     this.drawWeapon(state,optic);
-    if(output)this.post.present(output,temporal.weight,output.fsr?this.fsr:null);
+    if(output)this.post.present(output,output.fsr?this.fsr:null);
   }
 }

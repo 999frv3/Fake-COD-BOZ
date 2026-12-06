@@ -67,8 +67,7 @@ const AA_MODES={
   msaa4:{name:"MSAA 4×",samples:4},
   msaa8:{name:"MSAA up to 8×",samples:8},
   csaa:{name:"CSAA-style · coverage approximation",samples:4,edge:2},
-  eqaa:{name:"EQAA-style · edge quality approximation",samples:4,edge:3},
-  taa:{name:"TAA · temporal anti-aliasing",temporal:true}
+  eqaa:{name:"EQAA-style · edge quality approximation",samples:4,edge:3}
 };
 const OPTICS={
   reflex:{name:"Reflex",fov:1.04},
