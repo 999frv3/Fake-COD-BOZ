@@ -371,7 +371,7 @@ function drawLandmark(g,type,spec,ceiling,detail){
   }
 }
 
-const COATS={walker:[.34,.40,.31],runner:[.42,.27,.23],brute:[.29,.39,.43],hunter:[.42,.32,.25]};
+const COATS=Object.fromEntries(Object.entries(ENEMY_STATS).map(([kind,def])=>[kind,def.color]));
 const TROUSERS=[.24,.26,.23];
 
 function drawZombie(g,e,time,detail){
@@ -387,7 +387,7 @@ function drawZombie(g,e,time,detail){
   const lunge=windup**3*.31+clamp((e.reachUntil-time)/.22||0,0,1)*.23;
   const lean=(hunter?.17:0)+lunge*.58;
   const hips=(.71-Math.abs(stride)*.032)*height;
-  const coat=hit?[.62,.30,.22]:COATS[e.kind];
+  const coat=hit?[.62,.30,.22]:(COATS[e.kind]||COATS.walker);
   const skin=hit?[.66,.40,.32]:[.55,.48,.37];
   g.transform(e.x,0,e.z,e.yaw);
 
@@ -415,6 +415,18 @@ function drawZombie(g,e,time,detail){
   g.form(0,hips+.32*height,lean*.49,.46*width,.55*height,.29,coat,SURFACE.fabric,.72,lean);
   g.box(0,hips+.29*height,.147+lean*.51,.036,.32*height,.028,mul(coat,.63),SURFACE.fabric);
   if(brute)g.form(0,hips+.39*height,.17+lean,.35,.17,.08,STEEL,SURFACE.paint,.82);
+  if(e.kind==="soldier"){
+    g.form(0,hips+.37*height,lean*.49+.18,.44*width,.42*height,.07,STEEL,SURFACE.metal,.9);
+    g.form(0,hips+.58*height,lean*.49+.16,.30*width,.14*height,.06,mul(STEEL,1.2),SURFACE.paint,.9);
+    g.form(0,hips+.85*height,.045+lean,.30,.16,.26,mul(STEEL,.86),SURFACE.paint,.8,.05);
+    g.box(0,hips+.87*height,.17+lean,.24,.028,.02,[.9,.62,.24],SURFACE.light);
+  }
+  if(e.kind==="screamer"){
+    const swell=.5+.5*Math.sin(time*7+e.phase);
+    g.form(0,hips+.40*height,lean*.49+.13,.47*width,.44*height,.19,mul(coat,.82),SURFACE.fabric,.6);
+    g.box(0,hips+.42*height,.235+lean*.5,.19,.18,.035,mul([.72,.18,.24],.8+swell*.5),SURFACE.light);
+    for(let i=0;i<3;i++)g.box((i-1)*.056,hips+.42*height,.253+lean*.5,.036,.13,.012,[.16,.06,.08],SURFACE.concrete);
+  }
 
   const headY=hips+.83*height,headZ=.067+lean+stride*.036;
   g.form(0,headY-.179*height,headZ-.025,.128,.16*height,.153,mul(skin,.75),SURFACE.concrete,1);
@@ -1624,6 +1636,18 @@ class Renderer {
         for(let i=0;i<5;i++)g.box((i-2)*.18,.1,.08,.048,.021,.71,mul(STEEL,1.25),SURFACE.metal);
         for(const x of [-.45,.45])g.box(x,.111,.08,.038,.016,.82,OCHRE,SURFACE.paint);
       }
+      if(type==="vendor"){
+        // Bench-side resupply locker: spare armour plates and tactical canisters.
+        const cabinet=[.30,.34,.31], tray=[.52,.57,.58], brass=[.68,.47,.18], lamp=OCHRE;
+        g.form(0,.76,0,.62,1.48,.40,cabinet,SURFACE.paint,.95);
+        g.form(0,1.45,0,.66,.10,.43,brass,SURFACE.metal,.92);
+        g.box(0,1.16,.205,.36,.34,.022,COAL,SURFACE.metal);
+        g.box(0,1.20,.218,.30,.19,.012,[.12,.18,.16],SURFACE.paint);
+        for(let i=0;i<3;i++)g.box(-.14+i*.14,.55,.205,.085,.22,.024,tray,SURFACE.metal);
+        for(const x of [-.20,.20])g.box(x,.83,.208,.045,.045,.022,lamp,SURFACE.light);
+        g.box(0,1.31,.212,.22,.022,.018,brass,SURFACE.metal);
+        g.pipe(-.20,1.30,-.22,.022,.36,STEEL,1,SURFACE.metal,6,true);
+      }
       if(type==="power"||type==="perk"||type==="upgrade"){
         const color=type==="perk"?PERKS[id].color:type==="power"?RUST:[.22,.48,.52];
         g.form(0,.65,0,.60,1.3,.53,STEEL,SURFACE.paint,.87);
@@ -1850,6 +1874,60 @@ class Renderer {
         const x=(i-2)*.18;
         g.box(x,.033,.13,.044,.021,.88,mul(BLUE,glow),SURFACE.light);
         if(this.detail>0)g.box(x,.12+Math.sin(state.time*18+i)*.09,.18,.039,.042,.062,BLUE,SURFACE.light);
+      }
+    }
+    // Scorestreak hardware: drop crate, sentry post and thrown tacticals.
+    const streaks=this.detail===0?{}:(state.streaks||{});
+    if(streaks.package&&streaks.package.until>state.time&&inView(streaks.package.x,streaks.package.z)){
+      const pack=streaks.package,drop=animationProgress(state.time,pack.start,1.1,1);
+      const y=.02+(1-drop)*(1-drop)*2.4;
+      g.transform(pack.x,y,pack.z,state.time*.35);
+      g.form(0,.42,0,.92,.8,.72,[.36,.38,.28],SURFACE.paint,.94);
+      for(const x of [-.34,.34])for(const z of [-.25,.25])g.box(x,.42,z,.09,.72,.09,mul(STEEL,.9),SURFACE.metal);
+      g.box(0,.86,0,.96,.07,.78,[.95,.72,.28],SURFACE.light);
+      g.box(0,.5,.37,.3,.19,.026,BLUE,SURFACE.light);
+      g.box(0,.5,-.37,.3,.19,.026,BLUE,SURFACE.light);
+      const canopy=[.62,.68,.58];
+      for(const [ax,az,bx,bz] of [[-.46,-.34,.46,-.34],[.46,-.34,.46,.34],[.46,.34,-.46,.34],[-.46,.34,-.46,-.34]]){
+        g.face([ax,1.02,az],[bx,1.02,bz],[bx,1.62,0],[ax,1.62,0],canopy,SURFACE.fabric);
+      }
+      g.box(0,1.64,0,.14,.05,.14,mul(BLUE,1.2),SURFACE.light);
+      for(let i=0;i<4;i++){
+        const a=(i/.4)+state.time*.8;
+        g.box(Math.cos(a)*.42,1.06,Math.sin(a)*.42,.02,.9,.02,mul(BLUE,.9),SURFACE.light);
+      }
+    }
+    if(streaks.turret&&streaks.turret.until>state.time&&inView(streaks.turret.x,streaks.turret.z)){
+      const t=streaks.turret;
+      g.transform(t.x,0,t.z,t.angle);
+      for(let i=0;i<3;i++)g.form(0,.09+i*.02,0,.52-i*.06,.07,.42,COAL,SURFACE.metal,.9);
+      g.form(0,.32,0,.34,.5,.36,STEEL,SURFACE.paint,.84);
+      g.form(0,.24,.30,.26,.30,.34,mul(STEEL,1.12),SURFACE.paint,.8);
+      g.pipe(0,.24,.44,.075,.56,COAL,2,SURFACE.metal,8,true);
+      g.pipe(0,.24,.72,.042,.06,BLUE,2,SURFACE.light,8,true);
+      g.box(0,.17,-.19,.05,.11,.05,t.flash>state.time?[1,.82,.4]:BLUE,SURFACE.light);
+      g.box(0,.24,-.20,.05,.06,.05,gap(t,player)<10?[.55,.95,.62]:[.35,.6,.4],SURFACE.light);
+      g.pipe(0,.50,0,.026,.34,BLUE,1,SURFACE.light,6,true);
+    }
+    for(const fx of state.tacticalFx||[]){
+      if(!inView(fx.x,fx.z))continue;
+      const age=state.time-fx.start,life=fx.until-state.time;
+      if(fx.id==="flash"){
+        const burst=Math.max(0,1-age/.35);
+        if(burst>0){
+          g.transform(fx.x,.55,fx.z);
+          g.box(0,0,0,.2+burst*.5,.2+burst*.5,.2+burst*.5,mul(fx.radius?[1,.97,.7]:[1,.9,.6],1+burst),SURFACE.light);
+        }
+        g.box(fx.x,.12,fx.z,.16,.16,.16,[.93,.9,.68],SURFACE.light);
+      }else{
+        const spread=Math.min(1,age/1.2),fade=Math.min(1,life/1.4);
+        const count=this.detail>1?11:this.detail>0?7:4;
+        for(let i=0;i<count;i++){
+          const angle=i*TAU/count+age*.2;
+          const radius=spread*(.5+i%3*.3);
+          g.transform(fx.x+Math.cos(angle)*radius,.2+Math.sin(state.time*1.3+i)*fade,.1+Math.sin(angle)*radius);
+          g.box(0,0,0,.46,.2,.46,[.55,.6,.6],SURFACE.light);
+        }
       }
     }
     const horizontal=Math.tan(fov*.5)*this.aspect;

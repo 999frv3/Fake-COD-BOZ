@@ -38,19 +38,45 @@ const DOOR_OPEN_TIME=.65;
 const BOARD_PLACE_TIME=.32;
 const BOX_LID_TIME=.33;
 const GUM_DISPENSE_TIME=.9;
-const GUM_COLORS={rush:[.41,.84,.55],shell:[.42,.66,.96],hands:[.86,.59,.94]};
+const GUM_COLORS={rush:[.41,.84,.55],shell:[.42,.66,.96],hands:[.86,.59,.94],jugg:[.34,.76,.44],profit:[.96,.78,.28],ammo:[.40,.88,.96]};
 const GUM_PRICE=450;
 const GUM_DURATION=32;
 const GUMS={
   rush:{name:"Rush Gum",info:"18% faster movement"},
   shell:{name:"Shell Gum",info:"30% less damage taken"},
-  hands:{name:"Snap Gum",info:"35% faster reloads"}
+  hands:{name:"Snap Gum",info:"35% faster reloads"},
+  jugg:{name:"Brick Gum",info:"Absorbs two hits with bonus armor"},
+  profit:{name:"Take Gum",info:"Double credits while it lasts"},
+  ammo:{name:"Refill Gum",info:"Instantly tops up all ammunition"}
 };
+const ARMOR_MAX=3;
 const PERKS = {
   recovery:{name:"Last Breath", info:"Get back up once after a fatal hit", price:REVIVE_PRICE, color:[.29,.66,.63]},
   guard:{name:"Iron Lung", info:"Raise maximum health to 175", price:1800, color:[.7,.22,.21]},
   hands:{name:"Quickhands", info:"Reload 35% faster", price:1600, color:[.8,.57,.22]},
-  boots:{name:"Fleet Step", info:"Move 15% faster", price:1400, color:[.24,.57,.48]}
+  boots:{name:"Fleet Step", info:"Move 15% faster", price:1400, color:[.24,.57,.48]},
+  stamina:{name:"Long Haul", info:"Longer, faster slides with a shorter cooldown", price:1200, color:[.5,.36,.78]},
+  engineer:{name:"Sapper", info:"Armor, tacticals, and traps cost 20% less", price:1500, color:[.9,.6,.22]}
+};
+const TACTICALS=[
+  {name:"Flashbang", id:"flash", color:[.94,.94,.78], radius:3.1, price:250},
+  {name:"Smoke Canister", id:"smoke", color:[.62,.66,.66], radius:2.9, price:250}
+];
+const TACTICAL_DURATION={flash:4.2,smoke:7.5};
+const SCORESTREAKS=[
+  {name:"Recon Sweep", short:"UAV", cost:600, info:"Marks every live target for 20 seconds"},
+  {name:"Munitions Drop", short:"DROP", cost:900, info:"Crate with a random weapon and full ammo"},
+  {name:"Sentry Post", short:"TURRET", cost:1250, info:"Self-aiming sentry for 22 seconds"}
+];
+const BENCH_ARMOR_PRICE=750;
+const BENCH_TACTICAL_PRICE=500;
+const ENEMY_STATS={
+  walker:{hp:1,speed:.80,damage:21,color:[.34,.40,.31],bounty:100,height:1},
+  runner:{hp:.79,speed:1.55,damage:16,color:[.42,.27,.23],bounty:120,height:.94},
+  brute:{hp:2.75,speed:.71,damage:33,color:[.29,.39,.43],bounty:250,height:1.24},
+  hunter:{hp:.68,speed:1.99,damage:22,color:[.42,.32,.25],bounty:130,height:.75},
+  soldier:{hp:1.75,speed:.66,damage:26,color:[.20,.24,.19],bounty:180,height:1.04},
+  screamer:{hp:1.35,speed:.92,damage:12,color:[.30,.20,.31],bounty:200,height:1.02}
 };
 const DIFFICULTIES = {
   relaxed:{name:"Relaxed", health:.80, hurt:.70, credits:750},
@@ -123,10 +149,10 @@ const MAPS = [
   {
     id:"terminal", name:"Keno der Taten", category:"Pump station", terrain:"4 sectors · Flood channels",
     detail:"Follow the pipes across a tall spillway hall, past falling water and into the grated filter galleries. Open the Flood Bypass for a new route.",
-    annex:{room:[6,20,16,25],doors:[[7,19],[15,19]],terrain:"grate",zones:[[8,22,13,24,"shallows"]],cuts:[],box:[12.45,24.9],gum:[7.25,4.05],cover:[[8.0,21.7],[14.25,23.85]]},
+    annex:{room:[6,20,16,25],doors:[[7,19],[15,19]],terrain:"grate",zones:[[8,22,13,24,"shallows"]],cuts:[],box:[12.45,24.9],gum:[8.20,4.20],cover:[[8.0,21.7],[14.25,23.85]]},
     stone:[.43,.38,.33], floor:[.34,.31,.28], fog:[.095,.075,.068], light:[1,.74,.54], style:"pump", stripe:[.56,.31,.15],
     equipment:[[2.7,5.8,.48],[2.7,7.0,.48]],
-    start:[5.5,5.1,0], boxStart:[5.68,7.60], recovery:[4.07,4.42], traps:[[10.8,6.75],[13.45,12.84]],
+    start:[5.5,5.1,0], boxStart:[5.68,7.60], recovery:[4.45,3.95], traps:[[10.8,6.75],[13.45,12.84]],
     rooms:[[2,3,8,10],[10,3,19,10],[3,12,17,18]],
     voids:[[4,8,6,9]],
     zones:[[10,3,19,10,"grate"],[3,12,17,18,"concrete"],[6,14,15,17,"shallows"]],
@@ -143,7 +169,7 @@ const MAPS = [
     detail:"Start on the casting floor beneath the hoist. Circle the glowing slag trench and unlock the side workshops. Open the Slag Yard for a new route.",
     annex:{room:[8,21,15,25],doors:[[9,20],[13,20]],terrain:"concrete",zones:[[11,22,11,24,"grate"]],cuts:[],box:[14.1,24.5],gum:[13.7,11.3],cover:[[10.25,23.6],[13.25,22.8]]},
     stone:[.45,.34,.30], floor:[.31,.25,.25], fog:[.11,.065,.058], light:[1,.62,.40], style:"foundry", stripe:[.53,.23,.16],
-    start:[10.45,12.7,.08], boxStart:[8.55,14.0], recovery:[8.5,11.35], traps:[[10.45,10.72],[16.05,6.7]],
+    start:[10.45,12.7,.08], boxStart:[8.55,14.0], recovery:[8.40,10.65], traps:[[10.45,10.72],[16.05,6.7]],
     rooms:[[8,2,13,8],[3,4,6,12],[15,4,19,12],[7,10,14,19]],
     zones:[[8,2,13,8,"deck"],[7,10,14,19,"concrete"],[12,14,14,17,"grate"]],
     voids:[[10,16,11,17]],
@@ -167,7 +193,7 @@ const MAPS = [
     links:[[5,10,1,750],[15,14,1,1150],[10,7,0,1200],[12,10,1,900]],
     cuts:[[11,7,12,9]],
     windows:[[5,2,5,3],[1,7,2,7],[9,10,9,9],[2,12,3,12],[9,14,9,13],[18,12,17,12],[13,20,13,19],[21,18,20,18],[18,14,18,15]],
-    stations:[[5.65,7.9,"box"],[13.4,16.5,"box"],[11.65,8.25,"box"],[17.2,17.9,"power"],[12.05,12.3,"perk","hands"],[12.05,18.15,"perk","guard"],[19.45,15.95,"perk","boots"],[19.5,18.65,"upgrade"]],
+    stations:[[5.65,7.9,"box"],[14.40,17.20,"box"],[11.65,8.25,"box"],[17.2,17.9,"power"],[12.05,12.3,"perk","hands"],[12.05,18.15,"perk","guard"],[20.20,16.40,"perk","boots"],[19.5,18.65,"upgrade"]],
     pillars:[[3.4,4.1],[8.0,6.8],[4.7,8.5],[13.55,12.45],[13.0,16.0],[16.7,16.25]],
     crates:[[3.3,8.2],[8.0,8.15],[5.75,12.9],[11.3,11.55],[15.7,18.6],[18.8,15.65]],
     lamps:[[5.7,4.7],[5.5,7.5],[6.1,12.1],[11.95,9.0],[11.6,12.0],[16.25,12.0],[13.25,17.0],[18.35,17.25]]
@@ -177,14 +203,14 @@ const MAPS = [
     detail:"Fight beside an unfinished ship hull under the gantry crane, then cross the grated repair bay to reach the pumps. Open the Breakers Yard for a new route.",
     annex:{room:[13,21,21,26],doors:[[14,18],[20,20]],terrain:"deck",zones:[[18,22,21,25,"grate"]],cuts:[[14,19,14,20]],box:[18.4,24.9],gum:[13.8,9.65],cover:[[14.3,22.85],[19.7,23.6]]},
     stone:[.47,.48,.40], floor:[.36,.37,.31], fog:[.080,.096,.078], light:[.78,1,.84], style:"dock", stripe:[.65,.47,.16],
-    start:[11.6,8.45,Math.PI*.72], boxStart:[14.55,7.6], recovery:[10.1,9.2], traps:[[9.75,7.87],[18.6,14.1]],
+    start:[11.6,8.45,Math.PI*.72], boxStart:[14.55,7.6], recovery:[10.1,9.2], traps:[[9.75,7.25],[18.6,14.1]],
     rooms:[[2,4,7,10],[9,3,19,10],[3,12,16,17],[18,12,21,19]],
     zones:[[2,4,7,10,"deck"],[9,3,19,10,"deck"],[3,12,16,17,"grate"],[18,12,21,19,"deck"]],
     voids:[[10,3,18,4]],
     horizon:[[.39,.49,.52],[.15,.24,.30]],
     links:[[8,7,0,800],[5,11,1,950],[15,11,1,950],[17,15,0,1100],[19,11,1,1100]],
     windows:[[2,3,2,4],[1,8,2,8],[7,11,7,10],[16,11,16,10],[20,7,19,7],[10,11,10,10],[2,15,3,15],[10,18,10,17],[22,15,21,15],[19,20,19,19]],
-    stations:[[5.4,8.55,"box"],[12.5,16.15,"box"],[19.2,13.25,"box"],[20.3,17.15,"power"],[18.8,6.25,"perk","hands"],[4.1,15.75,"perk","guard"],[18.7,18.2,"perk","boots"],[20.5,18.75,"upgrade"]],
+    stations:[[5.4,8.55,"box"],[12.5,16.15,"box"],[19.2,13.25,"box"],[20.3,17.15,"power"],[18.8,6.25,"perk","hands"],[4.8,16.3,"perk","guard"],[18.7,18.2,"perk","boots"],[20.5,18.75,"upgrade"]],
     pillars:[[3.65,6.2],[6.9,8.55],[12.4,6.4],[7.8,13.85],[13.1,15.45],[19.8,16.15]],
     crates:[[3.25,9.9],[9.6,8.4],[14.55,5.8],[17.6,8.85],[6.25,16.3],[18.5,15.5]],
     lamps:[[5.4,5.2],[5.5,8.65],[10.4,6.7],[14.7,6.75],[18.05,8.2],[6.5,13.85],[12.4,15.45],[19.5,13.7],[20.4,18.2]]
@@ -194,14 +220,14 @@ const MAPS = [
     detail:"Fight across a shuttered platform and a narrow crossover between service rooms. Open the Freight Platform for a new route.",
     annex:{room:[12,21,20,25],doors:[[14,20],[19,20]],terrain:"pavers",zones:[[15,21,16,25,"grate"]],cuts:[],box:[17.5,24.45],gum:[9.3,7.15],cover:[[13.7,23.4],[18.7,22.2]]},
     stone:[.47,.44,.40], floor:[.37,.34,.34], fog:[.095,.078,.087], light:[1,.78,.62], style:"rail", stripe:[.55,.36,.25],
-    start:[10.5,4.85,0], boxStart:[10.55,6.95], recovery:[11.86,3.5], traps:[[10.60,9.60],[14.07,13.65]],
+    start:[10.5,4.85,0], boxStart:[10.55,6.95], recovery:[11.30,3.90], traps:[[10.60,9.60],[14.07,13.65]],
     rooms:[[8,3,13,7],[4,9,17,11],[2,13,8,18],[12,13,20,19]],
     cuts:[[9,15,11,15]],
     zones:[[8,3,13,7,"checker"],[4,9,17,11,"pavers"],[12,13,20,19,"pavers"]],
     horizon:[[.35,.39,.40],[.21,.22,.29]],
     links:[[10,8,1,750],[6,12,1,850],[14,12,1,1000],[10,15,0,1050]],
     windows:[[7,5,8,5],[12,2,12,3],[13,8,13,7],[3,10,4,10],[18,10,17,10],[9,12,9,11],[1,15,2,15],[5,19,5,18],[21,15,20,15],[18,20,18,19]],
-    stations:[[15.6,10.5,"box"],[4.55,17.2,"box"],[13.7,17.75,"box"],[19.35,17.4,"power"],[7.0,16.75,"perk","boots"],[12.65,13.9,"perk","guard"],[7.75,9.45,"perk","hands"],[18.5,18.35,"upgrade"]],
+    stations:[[15.6,10.5,"box"],[4.55,17.2,"box"],[13.7,17.75,"box"],[19.35,17.4,"power"],[6.40,17.30,"perk","boots"],[12.65,13.9,"perk","guard"],[7.75,9.45,"perk","hands"],[18.5,18.35,"upgrade"]],
     pillars:[[9.15,5.7],[12.45,6.1],[6.6,10.6],[13.15,9.45],[4.8,15.45],[7.3,16.1],[15.5,15.0],[17.45,16.75]],
     crates:[[8.6,4.3],[12.7,7.4],[4.6,9.4],[16.2,11.3],[3.15,17.3],[17.8,13.75]],
     lamps:[[10.55,4.1],[10.6,6.8],[5.8,10.55],[10.4,10.5],[15.7,10.55],[4.9,14.9],[6.1,17.6],[14.3,14.4],[18.3,17.1]]
@@ -211,7 +237,7 @@ const MAPS = [
     detail:"A cold storage complex with two routes into the experiment wing. Open the Cooling Hall for a new route.",
     annex:{room:[8,20,17,24],doors:[[10,19],[15,19]],terrain:"checker",zones:[[10,21,15,22,"ceramic"]],cuts:[],box:[13.4,23.65],gum:[19,4.4],cover:[[9.55,22.6],[15.95,22.55]]},
     stone:[.40,.49,.50], floor:[.38,.43,.44], fog:[.071,.102,.119], light:[.65,.87,1], style:"lab", stripe:[.28,.48,.60],
-    start:[16.5,5.15,0], boxStart:[16.64,7.38], recovery:[15.38,4.1], traps:[[16.64,11.78],[7.65,11.85]],
+    start:[16.5,5.15,0], boxStart:[16.64,7.38], recovery:[15.90,4.10], traps:[[16.64,11.78],[7.65,11.85]],
     rooms:[[14,3,20,9],[3,3,12,9],[4,11,11,18],[13,11,20,18]],
     zones:[[14,3,20,9,"checker"],[3,3,12,9,"ceramic"],[4,11,11,18,"deck"],[13,11,20,18,"deck"]],
     links:[[13,6,0,850],[16,10,1,900],[12,15,0,1100],[7,10,1,850]],
@@ -226,7 +252,7 @@ const MAPS = [
     detail:"Cross exposed lunar dust and basalt before taking shelter in the sealed pressure hub and metal-floored rover bay. Open the Rover Range for a new route.",
     annex:{room:[9,22,18,27],doors:[[10,21],[17,21]],terrain:"lunarDust",zones:[[10,24,13,26,"deck"]],cuts:[],box:[15.9,26.5],gum:[6.7,3.4],cover:[[12.45,23.95],[15.25,25.35]]},
     stone:[.55,.61,.68], floor:[.32,.36,.44], fog:[.048,.059,.10], light:[.74,.84,1], style:"lunar", stripe:[.82,.48,.21],
-    start:[4.4,4.5,0], boxStart:[4.55,6.9], recovery:[2.85,3.05], traps:[[10.4,11.5],[16.5,12.85]],
+    start:[4.4,4.5,0], boxStart:[4.55,6.9], recovery:[2.85,3.05], traps:[[10.4,11.5],[16.5,11.45]],
     rooms:[[2,2,7,8],[9,9,13,13],[11,2,20,7],[15,9,20,14],[8,16,18,20]],
     cuts:[[6,9,7,10],[11,14,11,14],[1,4,1,6],[2,9,4,10]],
     zones:[[1,2,7,10,"lunarDust"],[6,8,7,10,"grate"],[9,9,13,13,"deck"],[11,2,20,7,"deck"],[15,9,20,14,"grate"],[8,16,18,20,"deck"]],
@@ -252,7 +278,7 @@ const MAPS = [
     horizon:[[.31,.39,.47],[.10,.16,.23]],
     links:[[12,6,0,800],[7,9,1,850],[16,12,1,1050],[12,15,0,950]],
     windows:[[2,5,3,5],[6,2,6,3],[10,9,10,8],[17,3,17,4],[20,7,19,7],[14,12,14,11],[3,13,4,13],[12,17,11,17],[8,20,8,19]],
-    stations:[[15.5,10.5,"box"],[5.4,17.6,"box"],[10.4,11.12,"box"],[18.45,9.9,"power"],[17.45,5.2,"perk","hands"],[5.25,12.25,"perk","guard"],[10.35,17.0,"perk","boots"],[9.8,18.85,"upgrade"]],
+    stations:[[15.5,10.5,"box"],[5.4,17.6,"box"],[10.4,11.12,"box"],[18.45,9.9,"power"],[18.15,5.85,"perk","hands"],[5.25,12.25,"perk","guard"],[10.35,17.0,"perk","boots"],[9.8,18.85,"upgrade"]],
     pillars:[[5.45,6.25],[10.5,5.4],[14.6,9.55],[17.55,7.6],[6.5,13.0],[8.7,16.05]],
     crates:[[3.7,8.35],[11.28,7.72],[19.3,5.5],[4.85,19.12],[9.55,11.35]],
     lamps:[[6.4,4.5],[9.7,6.3],[14.3,5.9],[17.75,8.7],[7.5,11.65],[6.4,16],[9.8,18.02],[15.9,15.47]],
@@ -282,7 +308,7 @@ const MAPS = [
     detail:"Move between stilt huts on narrow timber bridges or wade through a flooded yard. Water slows both you and the horde. Open the Flooded Trestle for a new route.",
     annex:{room:[8,21,17,26],doors:[[9,20],[16,19]],terrain:"shallows",zones:[[8,21,9,26,"boardwalk"],[10,26,17,26,"boardwalk"],[16,20,17,25,"boardwalk"]],cuts:[[16,20,16,20]],box:[16.45,25.5],gum:[7.7,3.55],cover:[[11.9,23],[14.3,24.7]]},
     stone:[.38,.39,.24], floor:[.33,.26,.18], fog:[.085,.115,.073], light:[.85,1,.59], style:"marsh", stripe:[.60,.47,.23],
-    start:[5.25,4.6,0], boxStart:[6.85,6.48], recovery:[3.4,3.8], traps:[[10.55,4.5],[16.49,9.67]],
+    start:[5.25,4.6,0], boxStart:[6.85,6.48], recovery:[3.4,3.8], traps:[[6.5,5.5],[16.5,10.5]],
     rooms:[[2,3,8,7],[12,2,19,6],[14,12,20,18],[3,13,10,19]],
     cuts:[[9,4,9,4],[11,4,11,4],[16,7,16,8],[16,10,16,11],[6,8,6,9],[6,11,6,12],[11,16,11,16],[13,16,13,16]],
     zones:[[2,3,8,7,"wood"],[2,5,8,7,"boardwalk"],[9,4,11,4,"boardwalk"],[12,2,19,6,"wood"],[16,7,16,11,"boardwalk"],[14,12,20,18,"wood"],[6,8,6,12,"boardwalk"],[3,13,10,19,"wood"],[4,14,9,17,"shallows"],[11,16,13,16,"boardwalk"]],
@@ -298,7 +324,7 @@ const MAPS = [
   {
     id:"ironworks", name:"Der Raise", category:"Induction factory", terrain:"6 sectors · Catwalk and loading yard",
     detail:"Walk real steel grates over a coolant trench, circle the furnace on concrete, then head into the open gravel loading yard. Open the Scrap Loop for a new route.",
-    annex:{room:[10,23,19,27],doors:[[11,22],[17,22]],terrain:"gravel",zones:[[12,24,14,26,"deck"]],cuts:[],box:[16.5,26.35],gum:[16.9,10.1],cover:[[11.65,25.55],[17.7,24.45]]},
+    annex:{room:[10,23,19,27],doors:[[11,22],[17,22]],terrain:"gravel",zones:[[12,24,14,26,"deck"]],cuts:[],box:[16.5,26.35],gum:[18.0,10.6],cover:[[11.65,25.55],[17.7,24.45]]},
     stone:[.52,.43,.33], floor:[.31,.29,.25], fog:[.12,.079,.047], light:[1,.70,.35], style:"works", stripe:[.84,.53,.12],
     start:[13.2,10.2,0], boxStart:[12.95,12.0], recovery:[10.8,10.1], traps:[[8.7,10.5],[16.14,13.2]],
     rooms:[[2,4,6,11],[8,2,17,7],[8,9,20,16],[3,13,6,20],[9,18,19,21]],
@@ -340,6 +366,40 @@ function terrainAt(map,x,z){
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const gap = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+// Extra perk kiosks: only added where the arena has free floor next to its
+// existing station line, so no map gains an unreachable or overlapping prop.
+function addPerkKiosk(spec,id){
+  if(spec.stations.some(([, ,type,key])=>type==="perk"&&key===id))return;
+  const perks=spec.stations.filter(([, ,type])=>type==="perk");
+  if(!perks.length)return;
+  const [ax,az]=perks[0];
+  for(const [dx,dz] of [[1.15,0],[-1.15,0],[0,1.15],[0,-1.15],[1.6,1.6],[-1.6,1.6]]){
+    const x=ax+dx,z=az+dz;
+    const crowded=spec.stations.some(([sx,sz])=>Math.hypot(sx-x,sz-z)<1.05)||
+      spec.crates.some(([cx,cz])=>Math.hypot(cx-x,cz-z)<.8)||
+      spec.pillars.some(([px,pz])=>Math.hypot(px-x,pz-z)<.8);
+    if(crowded)continue;
+    const onDoor=spec.links.some(([dx2,dz2])=>Math.hypot(dx2+.5-x,dz2+.5-z)<1.3);
+    const onWindow=spec.windows.some(([wx,wz,ix,iz])=>Math.hypot(ix+.5-x,iz+.5-z)<1.1);
+    const onStart=Math.hypot(spec.start[0]-x,spec.start[1]-z)<1.4;
+    const onTrap=(spec.traps||[]).some(([tx,tz])=>Math.hypot(tx-x,tz-z)<1.05);
+    const onEquipment=(spec.equipment||[]).some(([ex,ez])=>Math.hypot(ex-x,ez-z)<1.0);
+    const onRecovery=Math.hypot(spec.recovery[0]-x,spec.recovery[1]-z)<1.05;
+    const onAnnex=spec.annex&&[spec.annex.box,spec.annex.gum].some(([ax2,az2])=>Math.hypot(ax2-x,az2-z)<1.05);
+    const tx=Math.floor(x),tz=Math.floor(z);
+    const inVoid=(spec.voids||[]).some(([x0,z0,x1,z1])=>tx>=x0&&tx<=x1&&tz>=z0&&tz<=z1);
+    if(onDoor||onWindow||onStart||onTrap||onEquipment||onRecovery||onAnnex||inVoid)continue;
+    const inside=spec.rooms.some(([x0,z0,x1,z1])=>x>x0+.4&&x<x1+.6&&z>z0+.4&&z<z1+.6);
+    if(!inside)continue;
+    spec.stations.push([x,z,"perk",id]);
+    return;
+  }
+}
+for(const spec of MAPS){
+  addPerkKiosk(spec,"stamina");
+  addPerkKiosk(spec,"engineer");
+}
+
 
 function buildMap(spec) {
   const a=spec.annex;
@@ -401,6 +461,29 @@ function buildMap(spec) {
     ...spec.traps.map(([x,z])=>[x,z,"trap"])
   ];
   if(a)obstacles.push({x:a.gum[0],z:a.gum[1],r:.32});
+  // A resupply locker sits beside the reforge bench.
+  const bench=devices.find(([, ,type])=>type==="upgrade");
+  if(bench){
+    const [bx,bz]=bench;
+    let spot=null;
+    // A vendor needs a clear 0.6 tile square beside the bench. Search a full
+    // ring of offsets: the single diagonal fallback missed 8 of 11 arenas.
+    for(const [dx,dz] of [[.95,0],[-.95,0],[0,.95],[0,-.95],
+      [.72,.72],[-.72,.72],[.72,-.72],[-.72,-.72],
+      [1.35,0],[-1.35,0],[0,1.35],[0,-1.35]]){
+      const x=bx+dx,z=bz+dz;
+      const clash=[...obstacles,...devices.map(([sx,sz])=>({x:sx,z:sz,r:.4}))]
+        .some(o=>(x-o.x)**2+(z-o.z)**2<(o.r+.46)**2);
+      const onWindow=windows.some(w=>Math.hypot(w.x-x,w.z-z)<.95||Math.hypot(w.innerX-x,w.innerZ-z)<.95);
+      const onDoor=doors.some(d=>Math.hypot(d.x-x,d.z-z)<.95);
+      const open=(px,pz)=>cells[Math.floor(pz)*size+Math.floor(px)]===1||cells[Math.floor(pz)*size+Math.floor(px)]===2;
+      if(!clash&&!onWindow&&!onDoor&&open(x-.3,z-.3)&&open(x+.3,z-.3)&&open(x-.3,z+.3)&&open(x+.3,z+.3)){spot=[x,z];break;}
+    }
+    if(spot){
+      devices.push([spot[0],spot[1],"vendor"]);
+      obstacles.push({x:spot[0],z:spot[1],r:.26});
+    }
+  }
   const boxes=[];
   const stations=devices.map(([x,z,type,id])=>{
     const station={x,z,type,id};
@@ -435,6 +518,7 @@ function placeWallRacks(spec,size,cells,windows,obstacles,stations,voids) {
         if(windows.some(w=>w.cellX===x&&w.cellZ===z&&w.wallX===x+dx&&w.wallZ===z+dz))continue;
         const rack={x:x+.5+dx*.425,z:z+.5+dz*.425,type:"wall",angle:Math.atan2(-dx,-dz),sector};
         const approach={x:x+.5-dx*.25,z:z+.5-dz*.25};
+        if(windows.some(w=>Math.hypot(w.innerX-rack.x,w.innerZ-rack.z)<.8))continue;
         if(obstacles.some(o=>gap(o,approach)<o.r+.34)||stations.some(station=>gap(station,rack)<1.12))continue;
         candidates.push(rack);
       }

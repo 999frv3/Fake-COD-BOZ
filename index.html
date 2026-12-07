@@ -5,7 +5,8 @@
 <meta name="theme-color" content="#110e0c">
 <meta name="description" content="A lightweight first-person zombie survival game. Hold the floodline for fifty rounds.">
 <title>CAL:BAZ — Zombie Survival</title>
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23110e0c'/%3E%3Ctext x='32' y='45' font-family='monospace' font-size='34' font-weight='bold' fill='%23e8c07a' text-anchor='middle'%3EC%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=56">
 </head>
 <body data-screen="home">
 <div class="backdrop" aria-hidden="true"></div>
@@ -63,6 +64,8 @@
   <div id="damage-direction" aria-hidden="true"></div>
   <div id="multikill" aria-live="polite"></div>
   <div id="hitmarker" aria-hidden="true">×</div>
+  <div id="enemy-markers" aria-hidden="true"></div>
+  <div id="streak-hud" class="streak-hud"><div class="streak-top"><span>STREAK</span><strong id="streak-score">0</strong></div><div class="streak-track"><i id="streak-fill"></i></div><div id="streak-slots" class="streak-slots"></div></div>
   <div id="prompt" class="prompt"></div>
   <div id="box-marker" class="box-marker" hidden></div>
   <div id="capture-bar" class="capture-bar" hidden>
@@ -70,9 +73,9 @@
     <span id="capture-message" aria-live="polite"></span>
     <a id="standalone-link" target="_blank" rel="noopener" hidden>Open full tab</a>
   </div>
-  <div class="hud-life"><div class="credits"><span>⟐</span> <strong id="points">500</strong></div><div class="health-line"><span>VITALS</span><b id="hp">100</b></div><div class="health-track"><i id="health-fill"></i></div><small id="effects"></small></div>
+  <div class="hud-life"><div class="credits"><span>⟐</span> <strong id="points">500</strong></div><div class="health-line"><span>VITALS</span><b id="hp">100</b></div><div class="health-track"><i id="health-fill"></i></div><small id="effects"></small><div class="gear-line"><span>ARMOR <b id="armor">0</b></span><span>TACT <b id="tactical">2F·1S</b></span><span>ULT <b id="ultimate">0%</b></span></div></div>
   <div class="hud-weapon"><small id="weapon-class"></small><strong id="weapon-name"></strong><div><b id="mag">12</b><span> / </span><b id="reserve">72</b></div><small id="inventory"></small></div>
-  <div id="touch-ui"><div id="stick"><span></span></div><div class="touch-actions"><button data-touch="jump">JUMP</button><button data-touch="slide">SLIDE</button><button data-touch="use">USE</button><button data-touch="reload">R</button><button data-touch="shoot">FIRE</button><button data-touch="swap">SWAP</button><button data-touch="melee">HIT</button><button data-touch="equipment">LETHAL</button><button data-touch="shock">SHOCK</button><button data-touch="knife">KNIFE</button><button id="touch-aim" data-touch="aim" aria-pressed="false">AIM</button></div></div>
+  <div id="touch-ui"><div id="stick"><span></span></div><div class="touch-actions"><button data-touch="jump">JUMP</button><button data-touch="slide">SLIDE</button><button data-touch="use">USE</button><button data-touch="reload">R</button><button data-touch="shoot">FIRE</button><button data-touch="swap">SWAP</button><button data-touch="melee">HIT</button><button data-touch="equipment">LETHAL</button><button data-touch="tactical">TACT</button><button data-touch="streak">STREAK</button><button data-touch="ultimate">ULT</button><button data-touch="shock">SHOCK</button><button data-touch="knife">KNIFE</button><button id="touch-aim" data-touch="aim" aria-pressed="false">AIM</button></div></div>
 </div>
 <div id="overlay" class="overlay" hidden>
   <section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabindex="-1">
@@ -82,9 +85,9 @@
     <div id="panel-content"></div>
   </section>
 </div>
-<script src="data.js?v=37"></script>
+<script src="data.js?v=63"></script>
 <script src="fsr1.js?v=39"></script>
-<script src="renderer.js?v=40"></script>
-<script src="game.js?v=39"></script>
+<script src="renderer.js?v=65"></script>
+<script src="game.js?v=64"></script>
 </body>
 </html>

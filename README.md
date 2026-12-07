@@ -4,7 +4,7 @@ CAL:BAZ is a solo zombie survival game with eleven arenas and fifty rounds.
 
 ## Download
 
-Pick the ZIP for your computer from [GitHub Releases](https://github.com/999frv3/last-signal/releases/latest) and extract the entire archive before launching.
+Pick the ZIP for your computer from [GitHub Releases](https://github.com/999frv3/Fake-COD-BOZ/releases/latest) and extract the entire archive before launching.
 
 | System | Launch |
 | --- | --- |

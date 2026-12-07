@@ -217,3 +217,47 @@ body[data-screen="arenas"] .backdrop{
 #damage-direction::before{content:"";position:absolute;top:0;left:50%;translate:-50% 0;width:30px;height:11px;background:#fc6245;clip-path:polygon(50% 0,100% 100%,50% 70%,0 100%)}
 
 #multikill{position:absolute;top:35%;left:50%;transform:translateX(-50%);font:800 clamp(1.25rem,3.8vw,2.35rem)/1 var(--display);letter-spacing:.10em;color:#ffcf86;text-shadow:0 2px 8px #000,0 0 12px #652d0b;white-space:nowrap}
+/* Streak ladder, specialty meter and armour readout */
+.streak-hud{position:absolute;right:18px;bottom:132px;width:186px;background:#0d0a09d9;border:1px solid #ddbb983f;border-left:2px solid #cfa06a;padding:9px 11px}
+.streak-top{display:flex;justify-content:space-between;align-items:baseline;color:#c9b49c;font-size:.68rem;letter-spacing:.16em}
+.streak-top strong{color:#ffc98a;font-size:1.02rem;letter-spacing:0}
+.streak-track{height:3px;background:#4b3a2d;margin:5px 0 7px}
+.streak-track i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f7b267,#ffe6b4);transition:width .18s}
+.streak-slots{display:grid;gap:3px}
+.streak-slot{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 6px;border:1px solid #ffffff12;background:#17121080;color:#a8978a;font:700 .64rem/1.2 var(--mono);letter-spacing:.04em}
+.streak-slot b{font:800 .8rem var(--display);letter-spacing:.08em}
+.streak-slot.ready{background:#3a2a16;border-color:#ffd69970;color:#ffe3b6;box-shadow:0 0 12px #ffae4a2e}
+.streak-slot.ready b{color:#ffce8d}
+.streak-slot small{color:#8f8276;font-size:.58rem}
+.utilities{position:absolute;left:18px;bottom:104px;display:flex;gap:0;border:1px solid #ddbb9830;background:#100c0bc9}
+.utilities span{padding:5px 10px;color:#a99787;font-size:.65rem;letter-spacing:.12em;border-right:1px solid #ffffff10}
+.utilities span:last-child{border-right:0}
+.utilities b{color:#f0dcc4;letter-spacing:0;margin-left:4px}
+#hitmarker.kill{color:#ff5a44;font-size:40px}
+#enemy-markers{position:absolute;inset:0;pointer-events:none}
+#enemy-markers i{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%) rotate(45deg);border:1.5px solid #ff8a6a;box-shadow:0 0 6px #ff6a4433;opacity:.9}
+#enemy-markers i.brute{border-color:#ffd166;width:16px;height:16px}
+#enemy-markers i.soldier{border-color:#a7d8ff}
+#hud[data-ult="ready"] #ultimate{color:#8fe4a5;text-shadow:0 0 8px #67f08c}
+@media(pointer:coarse){.streak-hud{bottom:196px;width:142px;padding:6px 7px}.streak-slot{font-size:.56rem}.streak-slot small{display:none}.utilities{bottom:78px}}
+/* Scorestreak ladder, specialty meter and armour readout */
+.streak-hud{position:absolute;right:18px;bottom:132px;width:186px;background:#0d0a09d9;border:1px solid #ddbb983f;border-left:2px solid #cfa06a;padding:9px 11px}
+.streak-top{display:flex;justify-content:space-between;align-items:baseline;color:#c9b49c;font-size:.68rem;letter-spacing:.16em}
+.streak-top strong{color:#ffc98a;font-size:1.02rem;letter-spacing:0}
+.streak-track{height:3px;background:#4b3a2d;margin:5px 0 7px}
+.streak-track i{display:block;height:100%;width:0;background:linear-gradient(90deg,#f7b267,#ffe6b4);transition:width .18s}
+.streak-slots{display:grid;gap:3px}
+.streak-slot{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 6px;border:1px solid #ffffff12;background:#17121080;color:#a8978a;font:700 .64rem/1.2 var(--mono);letter-spacing:.04em}
+.streak-slot b{font:800 .82rem var(--display);letter-spacing:.09em}
+.streak-slot.ready{background:#3a2a16;border-color:#ffd69970;color:#ffe3b6;box-shadow:0 0 12px #ffae4a2e}
+.streak-slot.ready b{color:#ffce8d}
+.streak-slot small{color:#8f8276;font-size:.58rem}
+.gear-line{display:flex;gap:0;margin-top:7px;border-top:1px solid #ffffff16;padding-top:6px}
+.gear-line span{flex:1;color:#a99787;font-size:.6rem;letter-spacing:.1em}
+.gear-line b{display:block;color:#f0dcc4;letter-spacing:0;font-size:.78rem;margin-top:1px}
+#hud[data-ult="ready"] #ultimate{color:#8fe4a5;text-shadow:0 0 8px #67f08c}
+#enemy-markers{position:absolute;inset:0;pointer-events:none}
+#enemy-markers i{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%) rotate(45deg);border:1.5px solid #ff8a6a;box-shadow:0 0 6px #ff6a4433;opacity:.9}
+#enemy-markers i.brute{border-color:#ffd166;width:16px;height:16px}
+#enemy-markers i.soldier{border-color:#a7d8ff}
+@media(pointer:coarse){.streak-hud{bottom:210px;width:138px;padding:6px 7px}.streak-slot{font-size:.55rem;padding:2px 4px}.streak-slot small{display:none}}
