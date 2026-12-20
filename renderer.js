@@ -52,16 +52,20 @@ class Geometry {
     this.transform(0,0,0);
     return this;
   }
-  transform(x,y,z,angle=0){
+  transform(x,y,z,angle=0,pitch=0,roll=0){
     this.origin=[x,y,z];
     this.angle=angle;
     this.cos=Math.cos(angle);
     this.sin=Math.sin(angle);
+    this.pitch=pitch;this.pitchCos=Math.cos(pitch);this.pitchSin=Math.sin(pitch);
+    this.roll=roll;this.rollCos=Math.cos(roll);this.rollSin=Math.sin(roll);
     return this;
   }
   vertex(p,c,m,projection,alpha=0){
     let [x,y,z]=p;
     const u=projection===0?z:x,v=projection===1?z:-y;
+    if(this.pitch){const oy=y;y=oy*this.pitchCos-z*this.pitchSin;z=z*this.pitchCos+oy*this.pitchSin;}
+    if(this.roll){const ox=x;x=ox*this.rollCos-y*this.rollSin;y=y*this.rollCos+ox*this.rollSin;}
     if(this.angle){const ox=x;x=ox*this.cos+z*this.sin;z=z*this.cos-ox*this.sin;}
     const [a,b,d]=this.origin;
     x+=a;y+=b;z+=d;
@@ -475,13 +479,13 @@ class ImagePass {
     gl.attachShader(this.program,compile(gl,gl.FRAGMENT_SHADER,`
       precision mediump float;
       varying vec2 uv;
-      uniform sampler2D scene,history;
+      uniform sampler2D scene;
       uniform vec2 texel,resolveStep;
-      uniform float antialias,resolveMode,historyWeight,sharp;
+      uniform float antialias,resolveMode,sharp;
       float luminance(vec3 rgb){return dot(rgb,vec3(.299,.587,.114));}
       void main(){
         vec3 c=texture2D(scene,uv).rgb;
-        if(antialias<.5&&resolveMode<.5&&historyWeight<.01&&sharp<.01){
+        if(antialias<.5&&resolveMode<.5&&sharp<.01){
           gl_FragColor=vec4(c,1.0);
           return;
         }
@@ -520,13 +524,6 @@ class ImagePass {
           vec3 high=max(c,max(max(n,s),max(w,e)));
           result=clamp(result+(c-average)*sharp,low,high);
         }
-        if(historyWeight>.01){
-          vec3 previous=texture2D(history,uv).rgb;
-          vec3 lo=min(c,min(min(n,s),min(w,e)));
-          vec3 hi=max(c,max(max(n,s),max(w,e)));
-          float reject=1.0-smoothstep(.065,.21,abs(luminance(previous)-luminance(result)));
-          result=mix(result,clamp(previous,lo,hi),historyWeight*reject);
-        }
         gl_FragColor=vec4(result,1.0);
       }
     `));
@@ -536,17 +533,12 @@ class ImagePass {
     this.texel=gl.getUniformLocation(this.program,"texel");
     this.antialias=gl.getUniformLocation(this.program,"antialias");
     this.scene=gl.getUniformLocation(this.program,"scene");
-    this.history=gl.getUniformLocation(this.program,"history");
-    this.historyWeight=gl.getUniformLocation(this.program,"historyWeight");
     this.sharp=gl.getUniformLocation(this.program,"sharp");
     this.resolveMode=gl.getUniformLocation(this.program,"resolveMode");
     this.resolveStep=gl.getUniformLocation(this.program,"resolveStep");
     this.quad=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,this.quad);
     gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-    this.target=gl.createFramebuffer();
-    this.color=gl.createTexture();
-    this.depth=gl.createRenderbuffer();
     this.width=0;
     this.height=0;
     this.samples=0;
@@ -559,13 +551,18 @@ class ImagePass {
       const depth=Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,gl.SAMPLES));
       this.sampleCounts=color.filter(value=>value>1&&depth.includes(value));
     }
-    return Math.max(0,...this.sampleCounts.filter(value=>value<=requested));
+    let samples=0;
+    for(const count of this.sampleCounts)if(count<=requested&&count>samples)samples=count;
+    return samples;
   }
   drawTarget(){return this.samples?this.msTarget:this.target;}
   begin(width,height,samples=0){
     const gl=this.gl;
-    gl.bindFramebuffer(gl.FRAMEBUFFER,this.target);
     if(this.width!==width||this.height!==height){
+      this.target??=gl.createFramebuffer();
+      this.color??=gl.createTexture();
+      this.depth??=gl.createRenderbuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER,this.target);
       gl.bindTexture(gl.TEXTURE_2D,this.color);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -580,7 +577,7 @@ class ImagePass {
       this.width=width;
       this.height=height;
     }
-    if(samples&&(this.samples!==samples||this.msWidth!==width||this.msHeight!==height)){
+    if(samples&&(this.msSamples!==samples||this.msWidth!==width||this.msHeight!==height)){
       this.msTarget??=gl.createFramebuffer();
       this.msColor??=gl.createRenderbuffer();
       this.msDepth??=gl.createRenderbuffer();
@@ -592,12 +589,31 @@ class ImagePass {
       gl.renderbufferStorageMultisample(gl.RENDERBUFFER,samples,gl.DEPTH_COMPONENT16,width,height);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,this.msDepth);
       this.msReady=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
-      this.msWidth=width;this.msHeight=height;
+      this.msWidth=width;this.msHeight=height;this.msSamples=samples;
     }
     this.samples=samples;
     const ready=this.ready&&(!samples||this.msReady);
     gl.bindFramebuffer(gl.FRAMEBUFFER,ready?this.drawTarget():null);
     return ready;
+  }
+  releaseMultisample(){
+    if(!this.msTarget)return;
+    const gl=this.gl;
+    gl.deleteFramebuffer(this.msTarget);
+    gl.deleteRenderbuffer(this.msColor);
+    gl.deleteRenderbuffer(this.msDepth);
+    this.msTarget=this.msColor=this.msDepth=null;
+    this.msSamples=this.samples=0;
+  }
+  releaseTargets(){
+    this.releaseMultisample();
+    if(!this.target)return;
+    const gl=this.gl;
+    gl.deleteFramebuffer(this.target);
+    gl.deleteTexture(this.color);
+    gl.deleteRenderbuffer(this.depth);
+    this.target=this.color=this.depth=null;
+    this.width=this.height=0;
   }
   resolve(){
     const gl=this.gl;
@@ -607,12 +623,12 @@ class ImagePass {
       gl.blitFramebuffer(0,0,this.width,this.height,0,0,this.width,this.height,gl.COLOR_BUFFER_BIT,gl.NEAREST);
     }
   }
-  present(output,historyWeight,fsr){
+  present(output,fsr){
     const {screenWidth:width,screenHeight:height,mode,sharpness}=output;
     const gl=this.gl;
     this.resolve();
     if(fsr){
-      fsr.present(this.color,this.width,this.height);
+      fsr.present(this.color,this.width,this.height,sharpness);
       return;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -625,55 +641,107 @@ class ImagePass {
     gl.enableVertexAttribArray(this.corner);
     gl.vertexAttribPointer(this.corner,2,gl.FLOAT,false,0,0);
     gl.uniform1i(this.scene,0);
-    gl.uniform1i(this.history,1);
     gl.uniform2f(this.texel,1/this.width,1/this.height);
     gl.uniform2f(this.resolveStep,1/width,1/height);
     gl.uniform1f(this.antialias,mode.edge||0);
     gl.uniform1f(this.resolveMode,mode.resolve||0);
-    gl.uniform1f(this.historyWeight,this.historyValid?historyWeight:0);
     gl.uniform1f(this.sharp,sharpness);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D,this.historyTexture||this.color);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST);
-    if(mode.temporal)this.storeHistory(width,height);
-  }
-  storeHistory(width,height){
-    const gl=this.gl;
-    if(!this.historyTexture){
-      this.historyTexture=gl.createTexture();
-      if(!this.historyTexture)return;
-      gl.bindTexture(gl.TEXTURE_2D,this.historyTexture);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    }else{
-      gl.bindTexture(gl.TEXTURE_2D,this.historyTexture);
-    }
-    // The canvas is opaque, so use an RGB history texture for framebuffer copies.
-    if(width!==this.historyWidth||height!==this.historyHeight){
-      gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGB,0,0,width,height,0);
-      this.historyWidth=width;
-      this.historyHeight=height;
-    }else{
-      gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,width,height);
-    }
-    this.historyValid=true;
-  }
-  releaseHistory(){
-    if(!this.historyTexture)return;
-    this.gl.deleteTexture(this.historyTexture);
-    this.historyTexture=null;
-    this.historyValid=false;
-    this.historyWidth=0;
-    this.historyHeight=0;
   }
 }
 
 function addArenaStructure(g,spec,tall){
   switch(spec.style){
+    case "pump": {
+      const copper=[.68,.28,.13],iron=[.29,.33,.32];
+      for(const [x,z] of spec.equipment){
+        g.form(x,.33,z,1.15,.68,1.16,iron,SURFACE.metal,1);
+        g.pipe(x,2.78,z,.38,5.1,copper,1,SURFACE.paint,14,true);
+        for(const y of [.71,1.95,3.39,4.7])g.pipe(x,y,z,.43,.13,mul(copper,.77),1,SURFACE.metal,12);
+        g.pipe(x+.48,.74,z,.28,1.02,iron,0,SURFACE.metal,12,true);
+        g.pipe(x+.97,.74,z,.20,.09,[.35,.68,.63],0,SURFACE.light,10,true);
+        g.pipe(x+.63,5.23,z,.37,1.32,copper,0,SURFACE.paint,12,true);
+      }
+      for(const x of [4.42,5.50,6.58]){
+        g.form(x,1.26,9.92,1.02,2.8,.23,[.31,.37,.36],SURFACE.concrete,1);
+        g.face([x-.44,-.76,9.74],[x+.44,-.76,9.74],[x+.44,2.67,9.80],[x-.44,2.67,9.80],[.45,.69,.72],SURFACE.water);
+        g.box(x,2.7,9.82,.99,.17,.36,iron,SURFACE.metal);
+      }
+      for(const x of [4.16,5.5,6.84])g.box(x,3.02,9.88,.065,.57,.08,iron,SURFACE.metal);
+      g.box(5.50,3.27,9.88,2.76,.063,.065,[.87,.60,.19],SURFACE.paint);
+      break;
+    }
+    case "foundry": {
+      g.transform(9.75,0,19.76,Math.PI);
+      drawLandmark(g,"furnace",spec,tall,1);
+      g.pipe(0,1.18,.198,.44,.052,[.98,.41,.10],2,SURFACE.light,14,true);
+      g.pipe(-.06,1.15,.231,.29,.028,[1,.68,.25],2,SURFACE.light,12,true);
+      g.transform(0,0,0);
+      g.box(10.5,4.54,15.1,7.1,.39,.40,[.62,.36,.18],SURFACE.paint);
+      for(const x of [10.38,10.62]){
+        g.pipe(x,3.5,15.1,.03,1.68,STEEL,1,SURFACE.metal,6);
+        for(const y of [2.8,3.1,3.4,3.7,4.0])g.pipe(x,y,15.1,.06,.055,[.49,.46,.40],1,SURFACE.metal,6);
+      }
+      g.form(10.5,2.30,15.1,.83,.78,.77,[.44,.36,.27],SURFACE.concrete,.77);
+      g.pipe(10.5,2.69,15.1,.44,.11,[.34,.34,.32],1,SURFACE.metal,12,true);
+      for(const x of [9.40,11.76]){
+        g.box(x,.012,16.9,.071,.019,4.5,[.60,.39,.21],SURFACE.metal);
+      }
+      break;
+    }
+    case "relay": {
+      const facade=[.37,.46,.49];
+      for(const [start,end] of [[9.1,11.82],[13.04,17.84]]){
+        const width=end-start,x=(start+end)*.5;
+        g.box(x,.86,10.5,width,1.72,.29,facade,SURFACE.concrete);
+        g.box(x,2.57,10.48,width+.17,.35,1.20,facade,SURFACE.concrete);
+        g.box(x,4.45,10.48,width+.22,.28,1.29,facade,SURFACE.concrete);
+        for(let lx=start+.25;lx<end;lx+=.90){
+          g.box(lx,3.48,10.70,.65,1.30,.07,[.14,.52,.59],SURFACE.light);
+          g.box(lx-.365,3.48,10.79,.07,1.51,.14,STEEL,SURFACE.metal);
+          g.box(lx,3.47,10.79,.68,.041,.12,[.27,.40,.43],SURFACE.metal);
+        }
+        g.box(x,2.34,10.98,width,.067,.15,[.39,.94,.99],SURFACE.light);
+      }
+      for(const dx of [-.72,.72])for(const dz of [-.65,.65]){
+        g.limb([11+dx,-.52,21.3+dz],[11+dx*.30,7.8,21.3+dz*.30],.072,.77,STEEL,SURFACE.metal,7);
+      }
+      for(const y of [1.2,2.9,4.65,6.4]){
+        const extent=1.55-y*.14;
+        g.box(11,y,21.3,extent,.105,extent,[.32,.36,.38],SURFACE.metal);
+      }
+      g.pipe(11,8.1,21.3,.087,1.8,STEEL,1,SURFACE.metal,7);
+      g.box(11,8.94,21.3,.15,.21,.15,[.92,.30,.23],SURFACE.light);
+      break;
+    }
+    case "dock": {
+      const ox=15.33,oz=4.08;
+      g.form(ox,.15,oz,7.03,1.36,1.68,[.43,.21,.16],SURFACE.paint,1.13);
+      g.form(ox,1.47,oz,7.13,1.38,2.03,[.27,.34,.35],SURFACE.metal,1.03);
+      g.form(ox,2.21,oz,7.18,.16,2.09,[.55,.53,.42],SURFACE.metal,1);
+      for(const side of [-1,1]){
+        g.face([10.77,-.49,oz],[11.8,-.49,oz+side*.84],[11.8,.83,oz+side*.90],[10.12,.83,oz],[.43,.21,.16],SURFACE.paint);
+        g.face([10.12,.83,oz],[11.8,.83,oz+side*.90],[11.8,2.23,oz+side*1.02],[9.93,2.23,oz],[.32,.41,.41],SURFACE.metal);
+      }
+      const tip=[9.93,2.23,oz],port=[11.8,2.23,oz-1.02],starboard=[11.8,2.23,oz+1.02];
+      g.face(tip,port,starboard,starboard,[.55,.53,.42],SURFACE.metal);
+      for(const x of [11.3,13.2,15.1,17.0]){
+        g.pipe(x,1.81,5.14,.141,.08,[.42,.48,.43],2,SURFACE.metal,10,true);
+        g.pipe(x,1.81,5.19,.085,.033,[.065,.12,.14],2,SURFACE.light,10,true);
+      }
+      for(const x of [10.85,18.4]){
+        g.form(x,2.71,4.56,.26,.96,.24,[.82,.58,.22],SURFACE.paint,1);
+      }
+      g.box(14.63,3.15,4.56,7.8,.079,.09,[.87,.65,.25],SURFACE.paint);
+      g.box(14.5,4.80,7.85,10.7,.45,.39,[.74,.48,.16],SURFACE.paint);
+      g.box(14.5,5.08,7.85,10.7,.095,.60,STEEL,SURFACE.metal);
+      g.pipe(16.3,4.11,7.85,.045,1.04,STEEL,1,SURFACE.metal,6);
+      g.pipe(16.3,3.55,7.85,.19,.11,RUST,2,SURFACE.metal,10,true);
+      for(const z of [6.42,9.28])g.box(14.4,.016,z,10.3,.026,.058,[.82,.64,.24],SURFACE.paint);
+      break;
+    }
     case "lunar":
       for(const z of [3.65,5.35,6.95]){
         g.pipe(10.3,.62,z,.05,2.0,[.51,.57,.68],1,SURFACE.metal,8);
@@ -731,6 +799,7 @@ const FLOOR_FINISH={
   wood:[SURFACE.wood,[.56,.36,.19]],
   boardwalk:[SURFACE.wood,[.58,.41,.24]],
   pavers:[SURFACE.concrete,[.54,.62,.52]],
+  coastwalk:[SURFACE.concrete,[.40,.46,.48]],
   lunarDust:[SURFACE.concrete,[.66,.67,.70]],
   gravel:[SURFACE.concrete,[.53,.44,.33]],
   shallows:[SURFACE.water,[.16,.29,.20]]
@@ -838,24 +907,165 @@ function bakeBounce(map,level){
   };
 }
 
+// The ray pass uses a conservative arena proxy. Walls and bulkheads come
+// from the collision grid, while the texture also carries lamp irradiance.
+function packRayGrid(map){
+  const {size,cells,spec,doorsAt}=map;
+  const pixels=new Uint8Array(size*size*4);
+  for(let z=0;z<size;z++)for(let x=0;x<size;x++){
+    const cell=z*size+x,index=cell*4;
+    pixels[index]=cells[cell]===0&&!map.voids.has(cell)?255:
+      cells[cell]===2&&!doorsAt[cell]?.open?128:0;
+    pixels[index+1]=TERRAIN[terrainAt(map,x+.5,z+.5)].outdoor?255:0;
+    let light=0,emissive=0;
+    for(const [lx,lz] of spec.lamps){
+      const distance=(lx-x-.5)**2+(lz-z-.5)**2;
+      light+=1/(1+distance*.55);
+      if(Math.floor(lx)===x&&Math.floor(lz)===z)emissive=255;
+    }
+    pixels[index+2]=Math.round(Math.min(1,light*.65)*255);
+    pixels[index+3]=emissive;
+  }
+  return pixels;
+}
+
+const RAY_RECONSTRUCTION = `
+  uniform sampler2D rayGrid;
+  uniform float rayGridSize,rayCeiling;
+  uniform vec3 rayWall,raySky;
+  uniform vec3 rayFixtures[16];
+  uniform int rayFixtureCount;
+  uniform float rayShadows;
+  uniform vec2 atlasTexel;
+  float fixtureVisibility(vec3 origin,vec3 target){
+    vec3 delta=target-origin;
+    vec2 cell=floor(origin.xz);
+    vec2 stepDir=sign(delta.xz);
+    vec2 travel=1.0/max(abs(delta.xz),vec2(.0001));
+    vec2 side=mix(fract(origin.xz),1.0-fract(origin.xz),step(vec2(0.0),stepDir))*travel;
+    for(int hop=0;hop<14;hop++){
+      float edge=min(side.x,side.y);
+      if(edge>=1.0)return 1.0;
+      if(side.x<side.y){side.x+=travel.x;cell.x+=stepDir.x;}
+      else{side.y+=travel.y;cell.y+=stepDir.y;}
+      if(any(lessThan(cell,vec2(0.0)))||any(greaterThanEqual(cell,vec2(rayGridSize))))return 0.0;
+      vec4 info=texture(rayGrid,(cell+.5)/rayGridSize);
+      float height=origin.y+edge*delta.y;
+      if(info.r>.25&&height>=0.0&&height<(info.r<.75?2.36:rayCeiling))return 0.0;
+    }
+    return 1.0;
+  }
+  vec3 fixtureLight(vec3 origin,vec3 normal,vec3 viewDir,float polish){
+    float diffuse=0.0,specular=0.0,unoccluded=0.0;
+    for(int i=0;i<16;i++){
+      if(i>=rayFixtureCount)break;
+      vec3 center=rayFixtures[i];
+      vec3 delta=center-origin;
+      float d2=dot(delta,delta);
+      if(d2>58.0||d2<.005)continue;
+      vec3 lightDir=delta*inversesqrt(d2);
+      float cosine=max(dot(normal,lightDir),0.0);
+      if(cosine<.005)continue;
+      float fade=1.0-smoothstep(34.0,58.0,d2);
+      float energy=fade/(1.0+d2*.36);
+      float visibility=1.0;
+      if(rayShadows>.5){
+        // Two points across the fixture retain a penumbra with less ray work.
+        vec3 span=vec3(.24,0.0,.06);
+        visibility=(fixtureVisibility(origin,center-span)+fixtureVisibility(origin,center+span))*.5;
+      }
+      float lambert=energy*cosine;
+      unoccluded+=lambert;
+      diffuse+=lambert*visibility;
+      vec3 bisector=lightDir+viewDir;
+      float halfCos=max(dot(normal,bisector)*inversesqrt(max(dot(bisector,bisector),.001)),0.0);
+      specular+=pow(halfCos,mix(12.0,42.0,polish))*energy*visibility*polish;
+    }
+    return vec3(diffuse,specular,unoccluded);
+  }
+  vec3 reliefNormal(vec3 n,vec2 at,vec2 lo,vec2 hi,float strength){
+    vec2 dx=vec2(atlasTexel.x,0.0),dy=vec2(0.0,atlasTexel.y);
+    vec3 lumaWeights=vec3(.299,.587,.114);
+    float gx=dot(texture(atlas,clamp(at+dx,lo,hi)).rgb-texture(atlas,clamp(at-dx,lo,hi)).rgb,lumaWeights);
+    float gy=dot(texture(atlas,clamp(at+dy,lo,hi)).rgb-texture(atlas,clamp(at-dy,lo,hi)).rgb,lumaWeights);
+    vec3 a=abs(n);
+    vec3 u=a.x>a.y&&a.x>a.z?vec3(0,0,1):vec3(1,0,0);
+    vec3 v=a.y>=a.x&&a.y>=a.z?vec3(0,0,1):vec3(0,-1,0);
+    vec3 slope=u*gx+v*gy;
+    return normalize(n-strength*(slope-n*dot(slope,n)));
+  }
+  vec3 traceRadiance(vec3 origin,vec3 direction){
+    vec2 stepDir=sign(direction.xz);
+    vec2 cell=floor(origin.xz);
+    vec2 travel=1.0/max(abs(direction.xz),vec2(.0001));
+    vec2 side=(mix(fract(origin.xz),1.0-fract(origin.xz),step(vec2(0.0),stepDir)))*travel;
+    float t=0.0;
+    float floorHit=direction.y<-.0001?-origin.y/direction.y:10000.0;
+    float ceilingHit=direction.y>.0001?(rayCeiling-origin.y)/direction.y:10000.0;
+    vec4 previous=vec4(0.0);
+    for(int hop=0;hop<14;hop++){
+      if(any(lessThan(cell,vec2(0.0)))||any(greaterThanEqual(cell,vec2(rayGridSize))))break;
+      vec4 info=texture(rayGrid,(cell+.5)/rayGridSize);
+      float y=origin.y+direction.y*t;
+      float wallHeight=info.r<.75?2.36:mix(rayCeiling,1.1,previous.g);
+      if(hop>0&&info.r>.25&&y>=0.0&&y<wallHeight){
+        vec3 wall=rayWall*(.25+previous.b*.68)*mix(vec3(.8),rayTint,.55);
+        return mix(wall,raySky,clamp(t*.045,0.0,.76));
+      }
+      float edge=min(side.x,side.y);
+      if(floorHit>t&&floorHit<=edge)
+        return rayWall*(.20+info.b*.38);
+      if(info.g<.5&&ceilingHit>t&&ceilingHit<=edge){
+        vec2 local=fract(origin.xz+direction.xz*ceilingHit)-.5;
+        float fixture=info.a*exp(-dot(local,local)*15.0);
+        return rayWall*(.27+info.b*.42)+rayTint*fixture*1.3;
+      }
+      if(edge>10.0||y>rayCeiling+.1&&direction.y>0.0)break;
+      previous=info;
+      if(side.x<side.y){t=side.x;side.x+=travel.x;cell.x+=stepDir.x;}
+      else{t=side.y;side.y+=travel.y;cell.y+=stepDir.y;}
+    }
+    return raySky;
+  }
+  vec3 reconstructedLight(vec3 normal,float roughness){
+    vec3 incoming=normalize(worldPoint-rayEye);
+    vec3 reflected=reflect(incoming,normal);
+    vec3 axis=abs(reflected.y)>.9?vec3(1,0,0):vec3(0,1,0);
+    vec3 tangent=normalize(cross(axis,reflected))*roughness;
+    vec3 origin=worldPoint+normal*.024;
+    // Spatially integrate a roughness cone. No previous-frame color is sampled.
+    vec3 radiance=traceRadiance(origin,reflected)*.50;
+    radiance+=traceRadiance(origin,normalize(reflected+tangent))*.25;
+    radiance+=traceRadiance(origin,normalize(reflected-tangent))*.25;
+    float grazing=pow(1.0-clamp(dot(-incoming,normal),0.0,1.0),4.0);
+    return radiance*mix(.25,.85,grazing);
+  }
+`;
+
+function animationProgress(time,started,duration,fallback=0){
+  return started===undefined?fallback:clamp((time-started)/duration,0,1);
+}
+
 class Renderer {
   constructor(canvas) {
     this.canvas=canvas;
-    const contextOptions={antialias:false,alpha:false,depth:true,powerPreference:"low-power"};
+    const contextOptions={antialias:false,alpha:false,depth:true,powerPreference:desktopBuild?"high-performance":"low-power"};
     const modern=canvas.getContext("webgl2",contextOptions);
     const gl=modern||canvas.getContext("webgl",contextOptions);
     if(!gl) throw new Error("WebGL is unavailable");
     this.gl=gl;
+    const viewport=gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    this.targetLimit=Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),viewport[0],viewport[1]);
     this.webgl2=Boolean(modern);
     this.multisample=Boolean(modern&&typeof gl.renderbufferStorageMultisample==="function");
-    this.temporal=null;
-    const vertex=compile(gl,gl.VERTEX_SHADER,`
+    const vertexSource=`
       attribute vec3 position;
       attribute vec3 color;
       attribute float material;
       attribute vec2 texCoord;
       uniform vec3 camera, right, up, forward;
-      uniform vec2 zoom, jitter;
+      uniform vec2 zoom;
       varying vec3 shade, viewPosition, worldPoint;
       varying vec2 uv;
       varying float mat;
@@ -863,10 +1073,10 @@ class Renderer {
         vec3 diff=position-camera;
         vec3 rel=vec3(dot(diff,right),dot(diff,up),dot(diff,forward));
         // Keep the whole outdoor enclosure within the ~113 unit far clip.
-        gl_Position=vec4(rel.xy*zoom+rel.z*jitter,rel.z*1.00075-.085,rel.z);
+        gl_Position=vec4(rel.xy*zoom,rel.z*1.00075-.085,rel.z);
         shade=color;mat=material;viewPosition=rel;uv=texCoord;worldPoint=position;
-      }`);
-    const fragment=compile(gl,gl.FRAGMENT_SHADER,`
+      }`;
+    const fragmentSource=`
       precision mediump float;
       varying vec3 shade, viewPosition, worldPoint;
       varying vec2 uv;
@@ -880,20 +1090,39 @@ class Renderer {
         float lobe=max(dot(ray,normalize(delta)),0.0);
         return pow(lobe,32.0)/(1.0+dot(delta,delta)*.08);
       }
+      #ifdef RECONSTRUCT_RAYS
+      ${RAY_RECONSTRUCTION}
+      #endif
       void main() {
         float tile=floor(mat+.1);
+        #ifdef RECONSTRUCT_RAYS
+        // Take derivatives before any per-material branch so tile edges get valid normals.
+        vec3 faceNormal=cross(dFdx(worldPoint),dFdy(worldPoint));
+        #endif
         if(tile==10.0){
           gl_FragColor=vec4(shade,1.0);
           return;
         }
         if(tile==9.0){
-          vec2 p=worldPoint.xz;
+          vec2 p=worldPoint.xz+vec2(0.0,worldPoint.y);
           float a=sin(p.x*12.0+p.y*4.2-waterTime*2.1);
           float b=sin(p.y*16.0-p.x*3.4+waterTime*1.4);
           float ripple=a*.5+b*.5;
           float reflection=pow(max(0.0,ripple),6.0)*.16;
           float mist=1.0-exp(-max(viewPosition.z,0.0)*.033);
-          gl_FragColor=vec4(mix(shade*(.94+.16*ripple)+vec3(.45,.58,.59)*reflection,fog,mist),1.0);
+          vec3 water=shade*(.94+.16*ripple)+vec3(.45,.58,.59)*reflection;
+          #ifdef RECONSTRUCT_RAYS
+          if(rayMode>.5&&viewPosition.z<13.0){
+            vec3 waterNormal=normalize(vec3(.10*cos(p.x*12.0+p.y*4.2-waterTime*2.1),1.0,.082*cos(p.y*16.0-p.x*3.4+waterTime*1.4)));
+            vec3 viewDir=normalize(rayEye-worldPoint);
+            vec3 light=fixtureLight(worldPoint+vec3(0,.035,0),waterNormal,viewDir,.74);
+            float weight=1.0-smoothstep(9.0,13.0,viewPosition.z);
+            float blocked=max(0.0,light.z-light.x);
+            water=mix(water,water*(1.0-min(blocked*.85,.38))+
+              reconstructedLight(waterNormal,.18)*.58+rayTint*light.y*.72,weight);
+          }
+          #endif
+          gl_FragColor=vec4(mix(water,fog,mist),1.0);
           return;
         }
         if(tile==8.0){
@@ -917,23 +1146,67 @@ class Renderer {
           float wet=max(tex.r-.49,0.0)*grazing*(.11+spill*.27);
           base+=wet*vec3(.93,.87,.75);
         }
+        #ifdef RECONSTRUCT_RAYS
+        if(rayMode>.5&&depth<13.0&&tile!=3.0&&dot(faceNormal,faceNormal)>1e-14){
+          vec3 normal=normalize(faceNormal);
+          vec3 viewDir=normalize(rayEye-worldPoint);
+          if(dot(normal,viewDir)<0.0)normal=-normal;
+          bool reflective=tile==0.0||tile==2.0||tile==6.0;
+          float polish=tile==0.0?.68:(tile==6.0?.50:(tile==2.0?mix(.16,.47,smoothstep(.34,.73,tex.r)):.10));
+          float detail=1.0-smoothstep(5.0,14.0,depth);
+          vec2 tileSize=vec2(.25,.5);
+          vec2 lo=(tileOrigin+.004)*tileSize,hi=(tileOrigin+.996)*tileSize;
+          vec3 relief=reliefNormal(normal,at,lo,hi,detail*(reflective?1.10:1.5));
+          vec3 light=fixtureLight(worldPoint+normal*.035,relief,viewDir,polish);
+          float blocked=max(0.0,light.z-light.x);
+          vec3 shaded=base*(1.0-min(blocked*1.22,.52));
+          shaded+=surface*rayTint*min(light.x*.95,.95);
+          shaded+=rayTint*min(light.y*.76,.55);
+          if(reflective)shaded+=reconstructedLight(relief,mix(.30,.077,polish))*polish*.76;
+          // Retain bright highlights without clipping their color channels.
+          vec3 excess=max(shaded-vec3(.72),vec3(0.0));
+          shaded=min(shaded,vec3(.72))+excess/(1.0+excess*2.4);
+          base=mix(base,shaded,1.0-smoothstep(9.0,13.0,depth));
+        }
+        #else
         if(tile==2.0&&rayMode>.5){
           vec3 viewRay=normalize(worldPoint-rayEye);
           vec3 bounce=reflect(viewRay,vec3(0.0,1.0,0.0));
           float glint=reflection(bounce,rayLampA)+reflection(bounce,rayLampB);
           base+=rayTint*glint*mix(.07,.38,smoothstep(.34,.73,tex.r));
         }
+        #endif
         if(tile==3.0)base=shade;
         gl_FragColor=vec4(mix(base,fog,haze),1.0);
-      }`);
-    const p=this.program=gl.createProgram();
-    gl.attachShader(p,vertex);gl.attachShader(p,fragment);gl.linkProgram(p);
-    if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    gl.useProgram(p);
-    this.attr={};
-    this.uniform={};
-    ["position","color","material","texCoord"].forEach(k=>{this.attr[k]=gl.getAttribLocation(p,k);gl.enableVertexAttribArray(this.attr[k]);});
-    ["camera","right","up","forward","zoom","jitter","fog","flash","atlas","lamp","materialDetail","wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime"].forEach(k=>this.uniform[k]=gl.getUniformLocation(p,k));
+      }`;
+    const linkScene=(reconstruction)=>{
+      const vertex=reconstruction?"#version 300 es\n"+vertexSource.replace(/attribute/g,"in").replace(/varying/g,"out"):vertexSource;
+      const fragment=reconstruction?"#version 300 es\n#define RECONSTRUCT_RAYS\n"+
+        fragmentSource.replace("precision mediump float;","precision highp float; out vec4 outColor;")
+          .replace(/varying/g,"in").replace(/texture2D/g,"texture").replace(/gl_FragColor/g,"outColor"):fragmentSource.replace(RAY_RECONSTRUCTION,"");
+      const program=gl.createProgram();
+      const v=compile(gl,gl.VERTEX_SHADER,vertex),f=compile(gl,gl.FRAGMENT_SHADER,fragment);
+      gl.attachShader(program,v);gl.attachShader(program,f);
+      const attributes=["position","color","material","texCoord"];
+      attributes.forEach((key,i)=>gl.bindAttribLocation(program,i,key));
+      gl.linkProgram(program);
+      gl.deleteShader(v);gl.deleteShader(f);
+      if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
+        const message=gl.getProgramInfoLog(program);
+        gl.deleteProgram(program);
+        throw new Error(message);
+      }
+      const uniform={};
+      const names=["camera","right","up","forward","zoom","fog","flash","atlas","lamp","materialDetail",
+        "wetHighlights","rayMode","rayEye","rayLampA","rayLampB","rayTint","waterTime","rayGrid","rayGridSize","rayCeiling","rayWall","raySky","rayShadows","atlasTexel","rayFixtureCount","rayFixtures[0]"];
+      for(const key of names)uniform[key]=gl.getUniformLocation(program,key);
+      return {program,uniform};
+    };
+    this.baseScene=linkScene(false);
+    this.linkRayScene=()=>linkScene(true);
+    this.attr={position:0,color:1,material:2,texCoord:3};
+    Object.values(this.attr).forEach(index=>gl.enableVertexAttribArray(index));
+    this.useScene(false);
     this.atlas=gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D,this.atlas);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([183,183,183,255]));
@@ -949,11 +1222,80 @@ class Renderer {
     this.gunBuffer=gl.createBuffer();
     this.shadowBuffer=gl.createBuffer();
     this.propShadowBuffer=gl.createBuffer();
+    this.glassBuffer=gl.createBuffer();
     this.beamBuffers=[gl.createBuffer(),gl.createBuffer()];
     this.effectGeometry=new Geometry();
     this.staticCount=0;
     this.actorGeometry=new Geometry();
     this.gunGeometry=new Geometry();
+  }
+  useScene(reconstruct){
+    if(reconstruct&&this.webgl2&&!this.rayUnavailable&&!this.rayScene){
+      try{this.rayScene=this.linkRayScene();}
+      catch(error){
+        this.rayUnavailable=true;
+        console.warn("Ray reconstruction unavailable; using the standard reflections",error);
+      }
+    }
+    const scene=reconstruct&&this.rayScene?this.rayScene:this.baseScene;
+    this.gl.useProgram(scene.program);
+    this.program=scene.program;this.uniform=scene.uniform;
+    return scene===this.rayScene;
+  }
+  bindRayGrid(map){
+    const gl=this.gl,u=this.uniform;
+    gl.activeTexture(gl.TEXTURE2);
+    this.rayGrid??=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,this.rayGrid);
+    if(this.rayGridSource!==map||map.doors.some((door,index)=>this.rayDoorState[index]!==door.open)){
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,map.size,map.size,0,gl.RGBA,gl.UNSIGNED_BYTE,packRayGrid(map));
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      this.rayGridSource=map;
+      this.rayFixtureCount=Math.min(16,map.spec.lamps.length);
+      this.rayFixtures=new Float32Array(this.rayFixtureCount*3);
+      for(let i=0;i<this.rayFixtureCount;i++){
+        const [x,z]=map.spec.lamps[i];
+        const y=TERRAIN[terrainAt(map,x,z)].outdoor?2.035:this.ceiling-.26;
+        this.rayFixtures.set([x,y,z],i*3);
+      }
+      this.rayDoorState=map.doors.map(door=>door.open);
+    }
+    gl.uniform1i(u.rayGrid,2);
+    gl.uniform1i(u.rayFixtureCount,this.rayFixtureCount);
+    if(this.rayFixtureCount)gl.uniform3fv(u["rayFixtures[0]"],this.rayFixtures);
+    gl.uniform2f(u.atlasTexel,1/(atlasImage.naturalWidth||1),1/(atlasImage.naturalHeight||1));
+    gl.uniform1f(u.rayGridSize,map.size);
+    gl.uniform1f(u.rayCeiling,this.ceiling);
+    gl.uniform3f(u.rayWall,...map.spec.stone);
+    gl.uniform3f(u.raySky,...(map.spec.horizon?.[0]||map.spec.fog));
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  supportsFrameFence(){
+    return this.webgl2&&!this.frameFenceFailed;
+  }
+  previousFrameReady(){
+    if(!this.frameFence)return true;
+    const gl=this.gl;
+    const status=gl.clientWaitSync(this.frameFence,0,0);
+    if(status===gl.TIMEOUT_EXPIRED)return false;
+    gl.deleteSync(this.frameFence);
+    this.frameFence=null;
+    if(status===gl.WAIT_FAILED)this.frameFenceFailed=true;
+    return true;
+  }
+  markFrameSubmitted(){
+    const gl=this.gl;
+    if(!this.supportsFrameFence()){
+      // WebGL 1 has no fence. Drain submitted work before the next uncapped frame.
+      gl.finish();
+      return;
+    }
+    this.frameFence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(this.frameFence)gl.flush();
+    else{this.frameFenceFailed=true;gl.finish();}
   }
   fsrSupported(){return this.webgl2&&!this.fsrUnavailable&&!this.postUnavailable;}
   disableFsr(error){
@@ -965,13 +1307,12 @@ class Renderer {
   resize(quality,adaptiveScale,options){
     const canvas=this.canvas,preset=GRAPHICS[quality],gl=this.gl;
     const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
-    const base=Math.min(preset.scale,preset.width/w,Math.sqrt(preset.pixelLimit/(w*h)));
+    const base=Math.min(preset.scale,preset.width/w,Math.sqrt(preset.pixelLimit/(w*h)),this.targetLimit/Math.max(w,h));
     const profile=FSR1_PRESETS[options.fsrPreset]||FSR1_PRESETS.off;
     const fsr=profile!==FSR1_PRESETS.off&&this.fsrSupported();
-    const modeId=options.aa||"off";
-    let mode=AA_MODES[modeId]||AA_MODES.off;
-    const sharpness=fsr?0:({off:0,soft:.25,strong:.54}[options.sharpness]||0);
-    // Spatial reconstruction replaces shader AA and sharpening. Hardware MSAA can still resolve before EASU.
+    let mode=AA_MODES[options.aa]||AA_MODES.off;
+    const sharpness={off:0,soft:.25,strong:.54}[options.sharpness]||0;
+    // FSR handles sharpening. Hardware MSAA can still resolve before EASU.
     if(fsr)mode=mode.samples?{samples:mode.samples}:AA_MODES.off;
     const needsPost=fsr||mode!==AA_MODES.off||sharpness;
     const factor=base*(fsr?1:adaptiveScale);
@@ -993,21 +1334,20 @@ class Renderer {
       try{
         this.post??=new ImagePass(gl,this.multisample);
         const samples=this.post.availableSamples(mode.samples);
+        if(!samples)this.post.releaseMultisample();
         if(!fsr&&mode.samples&&!samples){
           const fallback=mode.samples>2?AA_MODES.ssaa4:AA_MODES.ssaa2;
           mode={...fallback,edge:mode.edge};
         }
         const pixelBudget=samples?Math.min(3300000,11000000/samples):3300000;
-        const multiplier=mode.scale||samples?Math.min(mode.scale||1,Math.sqrt(pixelBudget/(sceneWidth*sceneHeight)),2300/Math.max(sceneWidth,sceneHeight)):1;
+        const multiplier=mode.scale||samples?Math.min(mode.scale||1,Math.sqrt(pixelBudget/(sceneWidth*sceneHeight)),Math.min(2300,this.targetLimit)/Math.max(sceneWidth,sceneHeight)):1;
         sceneWidth=Math.max(2,Math.round(sceneWidth*multiplier));
         sceneHeight=Math.max(2,Math.round(sceneHeight*multiplier));
         usePost=this.post.begin(sceneWidth,sceneHeight,samples);
         if(!usePost&&samples&&fsr)usePost=this.post.begin(sceneWidth,sceneHeight);
         if(!usePost&&samples&&!fsr){
-          mode={...AA_MODES.ssaa2,edge:mode.edge};
-          const fallbackScale=Math.min(Math.SQRT2,Math.sqrt(3300000/(sceneWidth*sceneHeight)),2300/Math.max(sceneWidth,sceneHeight));
-          sceneWidth=Math.max(2,Math.round(sceneWidth*fallbackScale));
-          sceneHeight=Math.max(2,Math.round(sceneHeight*fallbackScale));
+          // Keep the single-sample target size stable when the MSAA allocation fails.
+          mode=AA_MODES.fxaa;
           usePost=this.post.begin(sceneWidth,sceneHeight);
         }
       }catch(err){
@@ -1020,7 +1360,10 @@ class Renderer {
       this.disableFsr(new Error("FSR 1 input framebuffer is unavailable"));
       return this.resize(quality,adaptiveScale,options);
     }
-    if(!usePost){sceneWidth=screenWidth;sceneHeight=screenHeight;}
+    if(!usePost){
+      this.post?.releaseTargets();
+      sceneWidth=screenWidth;sceneHeight=screenHeight;
+    }
     if(canvas.width!==screenWidth||canvas.height!==screenHeight){
       canvas.width=screenWidth;
       canvas.height=screenHeight;
@@ -1028,26 +1371,7 @@ class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER,usePost?this.post.drawTarget():null);
     gl.viewport(0,0,sceneWidth,sceneHeight);
     this.aspect=sceneWidth/sceneHeight;
-    return usePost?{screenWidth,screenHeight,sceneWidth,sceneHeight,mode,modeId,sharpness,fsr}:null;
-  }
-  temporalFrame(state,output){
-    if(!output?.mode.temporal){
-      this.temporal=null;
-      this.post?.releaseHistory();
-      return {x:0,y:0,weight:0};
-    }
-    const {player:p}=state;
-    const key=[output.modeId,output.sceneWidth,output.sceneHeight,output.screenWidth,output.screenHeight,worldFov(state),p.loadout[p.slot].id].join("/");
-    const previous=this.temporal;
-    const motion=previous?Math.hypot(p.x-previous.x,p.z-previous.z)+
-      Math.abs(Math.sin((p.yaw-previous.yaw)*.5))*4+Math.abs(p.pitch-previous.pitch)*2:1;
-    const continuous=previous?.key===key&&previous.map===state.map&&
-      state.time>=previous.time&&state.time-previous.time<.12;
-    const frame=continuous?(previous.frame+1)%8:0;
-    const weight=continuous&&p.flash<=state.time?Math.max(0,.83-motion*34):0;
-    this.temporal={key,frame,map:state.map,time:state.time,x:p.x,z:p.z,yaw:p.yaw,pitch:p.pitch};
-    const jitter=[[-.25,-.33],[.25,.33],[-.375,.11],[.125,-.44],[-.125,.44],[.375,-.11],[-.4375,-.22],[.4375,.22]][frame];
-    return {x:jitter[0]*2/output.sceneWidth,y:jitter[1]*2/output.sceneHeight,weight};
+    return usePost?{screenWidth,screenHeight,sceneWidth,sceneHeight,mode,sharpness,fsr}:null;
   }
   upload(buffer,geo,usage){
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER,buffer);
@@ -1069,14 +1393,14 @@ class Renderer {
     const g=new Geometry();
     const detail=this.detail=GRAPHICS[quality].details;
     const style=spec.style;
-    const tall=style==="works"?5.35:style==="ward"?4.40:style==="dock"?3.72:style==="foundry"?3.44:style==="redoubt"?2.74:3.12;
+    const tall=style==="pump"?5.9:style==="works"?5.35:style==="ward"?4.40:style==="dock"?6.25:style==="foundry"?5.3:style==="redoubt"?2.74:3.12;
     const tileWall=style==="lab"||style==="rail"||style==="ward";
     const features=spec.landmarks||LANDMARKS[style];
     addArenaHorizon(g,spec);
     for(const index of map.voids){
-      const x=index%size,z=Math.floor(index/size),depth=style==="works"?-1.06:-.54;
-      const color=style==="works"?[.23,.36,.28]:style==="ward"?[.25,.41,.21]:[.33,.31,.24];
-      g.face([x,depth,z],[x+1,depth,z],[x+1,depth,z+1],[x,depth,z+1],color,style==="works"?SURFACE.water:SURFACE.concrete);
+      const x=index%size,z=Math.floor(index/size),depth=style==="works"||style==="foundry"||style==="dock"||style==="pump"?-1.06:-.54;
+      const color=style==="foundry"?[1,.35,.055]:style==="works"||style==="pump"?[.20,.38,.37]:style==="ward"?[.25,.41,.21]:[.33,.31,.24];
+      g.face([x,depth,z],[x+1,depth,z],[x+1,depth,z+1],[x,depth,z+1],color,style==="foundry"?SURFACE.light:style==="works"||style==="pump"?SURFACE.water:SURFACE.concrete);
       if(style==="ward")g.form(x+.53,-.14,z+.45,.68,.79,.72,[.34,.47,.19],SURFACE.wood,.45);
     }
     addArenaStructure(g,spec,tall);
@@ -1135,10 +1459,10 @@ class Renderer {
         const finish=tileWall?SURFACE.tile:SURFACE.concrete;
         const pit=map.voids.has(nz*size+nx);
         if(pit){
-          plane(0,1,style==="works"?-1.06:-.54,0,mul(stone,.56),SURFACE.concrete);
+          plane(0,1,style==="ward"||style==="redoubt"?-.54:-1.06,0,mul(stone,.56),SURFACE.concrete);
         }
         if(outdoor||pit){
-          const railing=terrain==="boardwalk"||terrain==="shallows"||pit;
+          const railing=terrain==="boardwalk"||terrain==="coastwalk"||terrain==="shallows"||pit;
           const material=style==="marsh"?SURFACE.wood:SURFACE.metal;
           const bottom=opening?.46:.24;
           plane(0,1,0,bottom,mul(stone,.9),SURFACE.concrete);
@@ -1280,6 +1604,7 @@ class Renderer {
       g.transform(x,0,z,angle);
       drawLandmark(g,type,spec,tall,detail);
     }
+    const glass=new Geometry();
     for(const station of map.stations){
       const {type,id}=station;
       g.transform(station.x,0,station.z,station.angle);
@@ -1309,13 +1634,61 @@ class Renderer {
         for(let i=0;i<3;i++)g.box(0,.37+i*.062,-.270,.32,.024,.025,COAL,SURFACE.metal);
         if(type==="power"){
           g.box(-.14,.86,-.291,.093,.16,.058,COAL);
-          g.box(-.15,.88,-.344,.07,.045,.116,ORANGE,SURFACE.paint);
+
+        }
+      }
+      if(type==="gum"){
+        const enamel=[.22,.51,.41], brass=[.68,.44,.23], chrome=[.56,.63,.61];
+        g.form(0,.45,0,.65,.90,.58,enamel,SURFACE.paint,.88);
+        g.form(0,.91,0,.63,.10,.56,brass,SURFACE.metal,.94);
+        g.form(0,1.47,0,.63,.10,.56,enamel,SURFACE.paint,.94);
+        g.form(0,1.53,0,.46,.06,.40,brass,SURFACE.metal,.82);
+        for(const x of [-.275,.275])for(const z of [-.24,.24]){
+          g.box(x,1.19,z,.027,.47,.027,chrome,SURFACE.metal);
+        }
+        for(const side of [-1,1]){
+          g.box(0,.62,side*.285,.29,.23,.033,brass,SURFACE.metal);
+          g.box(0,.58,side*.307,.19,.098,.025,COAL,SURFACE.paint);
+
+        }
+        const candy=[[.94,.24,.33],[.98,.69,.23],[.41,.84,.55],[.42,.66,.96],[.86,.59,.94]];
+        const rim=pipeRing(10);
+        for(let layer=0;layer<3;layer++){
+          for(let n=0;n<(layer===2?5:9);n++){
+            const radius=.061, cx=(n%3-1)*.146+(layer===1?.035:0);
+            const cz=(Math.floor(n/3)-1)*.142+(layer===2?.037:0);
+            const cy=1.012+layer*.117+(n%3)*.008;
+            const color=candy[(n+layer*2)%candy.length];
+            const point=(ring,j)=>{
+              const lat=ring*Math.PI/6;
+              const [x,z]=rim[j%rim.length];
+              return [cx+radius*Math.sin(lat)*x,cy+radius*Math.cos(lat),cz+radius*Math.sin(lat)*z];
+            };
+            for(let ring=0;ring<6;ring++)for(let j=0;j<rim.length;j++){
+              const a=point(ring,j),b=point(ring+1,j),c=point(ring+1,j+1),d=point(ring,j+1);
+              const shine=.59+(6-ring)*.062+Math.max(0,rim[j][0])*.17;
+              g.face(a,b,c,d,mul(color,shine),SURFACE.light);
+            }
+          }
+        }
+        glass.transform(station.x,0,station.z,station.angle);
+        const corners=[[-.273,-.238],[.273,-.238],[.273,.238],[-.273,.238]];
+        const glaze=[.64,.85,.88],reflection=[.87,.97,1];
+        for(let i=0;i<corners.length;i++){
+          const [ax,az]=corners[i],[bx,bz]=corners[(i+1)%corners.length];
+          const a=[ax,.957,az],b=[bx,.957,bz],c=[bx,1.423,bz],d=[ax,1.423,az];
+          glass.translucent(a,b,c,glaze,.105,.085,.045);
+          glass.translucent(a,c,d,glaze,.105,.045,.095);
+          const edge=(u,y)=>[ax+(bx-ax)*u,y,az+(bz-az)*u];
+          const p=edge(.12,1.02),q=edge(.174,1.14),r=edge(.31,1.405),t=edge(.258,1.405);
+          glass.translucent(p,q,r,reflection,.025,.085,.17);
+          glass.translucent(p,r,t,reflection,.025,.17,.15);
         }
       }
       if(type==="box")g.form(0,.046,0,1.06,.092,.77,STEEL,SURFACE.metal,1);
     }
-    this.resetTemporalHistory();
     this.staticCount=this.upload(this.staticBuffer,g,this.gl.STATIC_DRAW);
+    this.glassCount=this.upload(this.glassBuffer,glass,this.gl.STATIC_DRAW);
     this.buildEffects(map,tall);
   }
   buildEffects(map,tall){
@@ -1380,27 +1753,65 @@ class Renderer {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
-  actors(state){
+  actors(state,eye,fov){
     const g=this.actorGeometry.reset(),{map,player}=state;
     const forwardX=Math.sin(player.yaw),forwardZ=Math.cos(player.yaw);
     const inView=(x,z)=>((x-player.x)*forwardX+(z-player.z)*forwardZ)>-1.5;
     for(const d of map.doors){
       if(d.open||!inView(d.x,d.z))continue;
-      g.transform(d.x,0,d.z,d.axis===0?Math.PI/2:0);
+      const t=animationProgress(state.time,d.openingAt,DOOR_OPEN_TIME);
+      const offset=t*t*(3-2*t);
+      const axis=d.axis===0?Math.PI/2:0;
+      g.transform(d.x+Math.cos(axis)*offset,0,d.z-Math.sin(axis)*offset,axis);
       g.box(0,1.18,0,.83,2.36,.13,mul(map.spec.stripe,.69),SURFACE.paint);
       for(const y of [.34,1.15,2.18])g.box(0,y,0,.86,.078,.182,STEEL,SURFACE.metal);
       g.box(0,1.09,0,.055,2.17,.145,COAL,SURFACE.metal);
       g.box(.23,1.21,0,.15,.14,.205,OCHRE,SURFACE.paint);
     }
     for(const w of map.windows){
-      if(!w.boards||!inView(w.x,w.z))continue;
-      g.transform(w.x,0,w.z,w.axis===0?Math.PI/2:0);
-      for(let i=0;i<w.boards;i++){
-        const y=.72+i*.361,end=y+(i%2===0?.041:-.034);
+      if(!inView(w.x,w.z))continue;
+      const angle=w.axis===0?Math.PI/2:0;
+      const broken=state.time-w.brokenAt<.46;
+      for(let i=0;i<w.boards+Number(broken);i++){
+        const falling=i===w.boards;
+        const t=falling?animationProgress(state.time,w.brokenAt,.46):
+          animationProgress(state.time,w.repairedAt?.[i],BOARD_PLACE_TIME,1);
+        const entry=(1-t)**2;
+        const side=Math.sign((player.x-w.x)*Math.sin(angle)+(player.z-w.z)*Math.cos(angle))||1;
+        const depth=falling?t*.55:entry*.48*side;
+        const y=.72+i*.361+(falling?-1.05*t*t:-.48*entry);
+        const end=y+(i%2===0?.041:-.034);
+        g.transform(w.x+Math.sin(angle)*depth,0,w.z+Math.cos(angle)*depth,
+          angle,falling?t*.85:0,falling?t*.82:-entry*.6);
         const color=mul(WOOD,.92+i*.13);
-        for(const dz of [-.092,.092])g.face([-.437,y-.088,dz],[.437,end-.073,dz],[.438,end+.069,dz],[-.436,y+.081,dz],color,SURFACE.wood);
+        for(const dz of [-.092,.092])g.face([-.437,y-.088,dz],[.437,end-.073,dz],[.438,end+.069,dz],[-.436,end+.081,dz],color,SURFACE.wood);
         g.box(0,y+.075,0,.87,.034,.183,mul(WOOD,1.07),SURFACE.wood);
         for(const x of [-.33,.33])g.box(x,y,0,.024,.03,.19,STEEL,SURFACE.metal);
+      }
+    }
+    for(const station of map.stations||[]){
+      if(!inView(station.x,station.z)||gap(station,player)>16)continue;
+      const {x,z}=station;
+      if(station.type==="gum"){
+        const t=animationProgress(state.time,station.dispensedAt,GUM_DISPENSE_TIME,1);
+        for(const side of [-1,1]){
+          g.transform(x+.17,.74,z+side*.30,0,0,Math.PI*Math.sin(Math.PI*t)*side);
+          g.box(0,0,0,.075,.052,.045,STEEL,SURFACE.metal);
+        }
+        if(t<1){
+          const fall=clamp((t-.20)/.50,0,1);
+          g.transform(x,.55+.56*(1-fall)**2,z+(player.z>=z?1:-1)*(.04+.28*fall));
+          g.form(0,0,0,.11,.11,.11,GUM_COLORS[station.dispensedId],SURFACE.light,.87);
+        }
+      }else if(station.type==="power"){
+        const t=state.power?animationProgress(state.time,station.usedAt,.35,1):0;
+        g.transform(x-.15,.86,z-.32,0,0,t*1.55);
+        g.box(0,.048,0,.061,.122,.078,ORANGE,SURFACE.paint);
+      }
+      const pulse=1-animationProgress(state.time,station.usedAt,.85,1);
+      if(pulse>0){
+        g.transform(x,1.21,z);
+        g.box(0,0,-.32,.26,.05+.08*pulse,.022,mul(BLUE,1+pulse),SURFACE.light);
       }
     }
     const box=map.boxes[state.box.slot];
@@ -1411,34 +1822,53 @@ class Renderer {
       g.form(0,.34,0,1.08,.47,.71,WOOD,SURFACE.wood,1);
       g.box(0,.37,-.368,.5,.15,.027,STEEL,SURFACE.paint);
       g.box(0,.37,.368,.5,.15,.027,STEEL,SURFACE.paint);
-      g.form(0,opening?.81:.61,opening?.23:0,1.01,.13,.68,RUST,SURFACE.paint,.97);
+
       for(const x of [-.36,.36])g.box(x,.34,0,.071,.48,.68,STEEL,SURFACE.metal);
       g.box(0,.39,-.388,.34,.034,.023,mul(BLUE,pulse),SURFACE.light);
       g.box(0,.39,.388,.34,.034,.023,mul(BLUE,pulse),SURFACE.light);
       if(opening){
         const id=state.box.prize||BOX_POOL[Math.floor(state.time*12)%BOX_POOL.length];
-        const bob=.1*Math.sin(state.time*4);
-        displayGun(g,id,.97+bob,.02,.93);
+        const rise=animationProgress(state.time,state.box.openedAt,BOX_LID_TIME,1);
+        const bob=.07*Math.sin(state.time*4)*rise;
+        displayGun(g,id,.61+.36*rise+bob,.02,.64+.29*rise);
         g.box(0,.654,.05,.33,.025,.25,mul(BLUE,pulse),SURFACE.light);
       }else{
         g.box(0,.685,0,.25,.018,.044,BLUE,SURFACE.light);
         g.box(0,.685,0,.049,.018,.19,BLUE,SURFACE.light);
       }
+      const lift=opening?animationProgress(state.time,state.box.openedAt,BOX_LID_TIME,1):
+        1-animationProgress(state.time,state.box.closedAt,BOX_LID_TIME,1);
+      g.transform(box.x,.61,box.z+.325,0,lift*1.32);
+      g.form(0,0,-.325,1.01,.13,.68,RUST,SURFACE.paint,.97);
     }
     for(const trap of map.traps){
       if(trap.activeUntil<=state.time||!inView(trap.x,trap.z))continue;
       g.transform(trap.x,0,trap.z);
-      const glow=.57+Math.sin(state.time*23)*.18;
+      const ramp=Math.min(animationProgress(state.time,trap.activeUntil-15,.45),clamp((trap.activeUntil-state.time)/.6,0,1));
+      const glow=(.57+Math.sin(state.time*23)*.18)*ramp;
       for(let i=0;i<5;i++){
         const x=(i-2)*.18;
         g.box(x,.033,.13,.044,.021,.88,mul(BLUE,glow),SURFACE.light);
         if(this.detail>0)g.box(x,.12+Math.sin(state.time*18+i)*.09,.18,.039,.042,.062,BLUE,SURFACE.light);
       }
     }
+    const horizontal=Math.tan(fov*.5)*this.aspect;
+    const vertical=Math.tan(fov*.5);
+    const pitchCos=Math.cos(player.pitch),pitchSin=Math.sin(player.pitch);
+    // Bound the animated limbs as well as the body before tessellating a zombie.
+    const radius=1.6;
+    const horizontalMargin=radius*Math.hypot(1,horizontal);
+    const verticalMargin=radius*Math.hypot(1,vertical);
     for(const enemy of state.enemies){
-      if(inView(enemy.x,enemy.z)&&gap(enemy,player)<=32){
-        drawZombie(g,enemy,state.time,this.detail);
-      }
+      const dx=enemy.x-player.x,dz=enemy.z-player.z,dy=1.05-eye;
+      if(dx*dx+dz*dz>32*32)continue;
+      const forward=dx*forwardX+dz*forwardZ;
+      const depth=forward*pitchCos+dy*pitchSin;
+      if(depth < -radius)continue;
+      const side=dx*forwardZ-dz*forwardX;
+      const up=dy*pitchCos-forward*pitchSin;
+      if(Math.abs(side)>depth*horizontal+horizontalMargin||Math.abs(up)>depth*vertical+verticalMargin)continue;
+      drawZombie(g,enemy,state.time,this.detail);
     }
     for(const item of state.drops){
       if(!inView(item.x,item.z))continue;
@@ -1446,6 +1876,17 @@ class Renderer {
       const c=DROP_COLORS[item.kind]||BLUE;
       g.form(0,0,0,.22,.21,.18,mul(c,.66),SURFACE.paint,.86);
       g.box(0,0,0,.262,.039,.238,c,SURFACE.light);
+    }
+    for(const item of state.throws||[]){
+      const def=THROWABLES[item.id];
+      const t=clamp((state.time-item.start)/(item.land-item.start),0,1);
+      g.transform(item.fromX+(item.x-item.fromX)*t, item.fromY*(1-t)+Math.sin(t*Math.PI)*.85+.10,
+        item.fromZ+(item.z-item.fromZ)*t, t*4);
+      if(t<1)g.form(0,0,0,.125,.22,.125,def.color,SURFACE.paint,.86);
+      else for(let i=0;i<7;i++){
+        const angle=i*TAU/7, r=def.radius*.66;
+        g.form(Math.cos(angle)*r,.12,Math.sin(angle)*r,.16,.24,.16,def.color,SURFACE.light,.82);
+      }
     }
     for(const particle of state.particles){
       if(!inView(particle.x,particle.z))continue;
@@ -1479,14 +1920,50 @@ class Renderer {
     gl.uniform3f(u.fog,...fog);
     gl.uniform1f(u.flash,flash);
   }
+  playerLegs(g,p){
+    const slide=p.slideAmount||0;
+    const stride=p.stride||0,run=p.runBlend||0,gait=p.gait||0;
+    const airborne=p.height>0;
+    const height=p.height||0;
+    const pants=mul(OPERATOR.coat,.83);
+    g.transform(p.x,height,p.z,p.yaw);
+    for(const side of [-1,1]){
+      const phase=gait+(side===1?Math.PI:0);
+      const swing=Math.sin(phase)*stride*(.26+run*.15);
+      const rise=Math.max(0,Math.cos(phase));
+      const stepLift=stride*(.12*rise*(1-run)+.105*rise*rise*run);
+      const hip=[side*.17,.84-slide*.36,-.13];
+      const knee=[side*.19,.46+slide*.045+(1-slide)*stepLift*.45,.18+slide*.50+(1-slide)*swing*.53];
+      const footZ=(.25+swing+(airborne?.1:0))*(1-slide)+(.96+side*.12)*slide;
+      const footY=.075+(1-slide)*(airborne?.09:stepLift)+slide*.045;
+      const ankle=[side*.22,footY+.025,footZ];
+      g.limb(hip,knee,.115,.83,pants,SURFACE.fabric,7);
+      g.limb(knee,ankle,.091,.78,pants,SURFACE.fabric,7);
+      g.form(side*.19,knee[1],knee[2]+.058,.18,.17,.13,OPERATOR.glove,SURFACE.fabric,.84);
+      g.form(side*.22,footY,footZ+.087,.157,.145,.29,OPERATOR.glove,SURFACE.fabric,.87);
+      g.box(side*.22,footY-.045,footZ+.09,.159,.036,.29,COAL,SURFACE.metal);
+    }
+  }
   weapon(state,gun=state.player.loadout[state.player.slot]){
     const g=this.gunGeometry.reset(),p=state.player;
     const def=WEAPONS[gun.id];
+    const stride=p.stride||0,run=(p.runBlend||0)*stride;
+    const gait=p.gait||0,sliding=p.slideAmount||0;
+    const swing=Math.sin(gait)*(.018+run*.012)*stride;
+    const repair=Math.sin(Math.PI*animationProgress(state.time,p.repairBegan,BOARD_PLACE_TIME,1));
+    const bounce=(1-Math.cos(gait*2))*.5*(.018-run*.009)*stride+.14*repair;
     if(def.shape==="blade"){
-      const time=clamp((p.slashEnd-state.time||0)/.28,0,1);
-      const stroke=time>0?Math.sin(time*Math.PI):0;
-      const sway=Math.sin(state.time*10)*p.motion*.016;
-      g.transform((.205+sway-stroke*.31)*Math.min(1,this.aspect),-.19+stroke*.11,.48+stroke*.11,-.43+stroke*.87);
+      const attacking=p.slashEnd>state.time;
+      const elapsed=MELEE_DURATION-(p.slashEnd-state.time);
+      const reach=attacking?clamp(Math.min(elapsed/MELEE_CONTACT,(MELEE_DURATION-elapsed)/(MELEE_DURATION-MELEE_CONTACT)),0,1):0;
+      const thrust=reach*reach*(3-2*reach);
+      if(attacking){
+        g.transform((.25-.18*thrust)*Math.min(1,this.aspect),-.37+.22*thrust,
+          .43+.29*thrust,-.25+.23*thrust,.21-.19*thrust,-.2+.18*thrust);
+      }else{
+        g.transform((.205+swing+sliding*.06)*Math.min(1,this.aspect),
+          -.19-bounce-sliding*.085,.48,-.43+run*.25,.14*run+.18*sliding,-.13*sliding);
+      }
       g.form(.072,-.111,-.127,.155,.145,.234,OPERATOR.coat,SURFACE.fabric,1.13);
       g.form(.016,-.038,-.066,.134,.133,.178,OPERATOR.glove,SURFACE.fabric,.94);
       const color=gun.level?mul(def.color,1+gun.level*.12):def.color;
@@ -1494,11 +1971,14 @@ class Renderer {
       return g;
     }
     const sight=weaponOptic(gun),aimed=activeOptic(state)==="reflex";
-    const bob=Math.sin(state.time*11)*p.motion*.014;
-    const dip=p.reload>state.time?.18+Math.sin((p.reload-state.time)*3)*.08:0;
+    const reload=p.reload>state.time?animationProgress(state.time,p.reloadBegan,p.reload-p.reloadBegan,1):1;
+    const dip=Math.sin(reload*Math.PI)*.24;
     const kick=Math.max(0,p.flash-state.time)*1.3;
     const [w,h,l]=def.compact?[.099,.086,.306]:GUN_PROFILES[def.shape],opticY=h*.61+.063;
-    g.transform((aimed?0:.194+bob)*Math.min(1,this.aspect),aimed?-opticY:-.223-Math.abs(bob)*.64-dip,.50-kick*.49,aimed?0:-.143);
+    g.transform((aimed?0:.194+swing+sliding*.06)*Math.min(1,this.aspect),
+      aimed?-opticY:-.223-bounce-dip-sliding*.085-run*.065,.50-kick*.49,
+      aimed?0:-.143+run*.29-sliding*.12,aimed?0:run*.21+sliding*.17,
+      aimed?0:swing*.95-sliding*.20);
     const color=gun.level?def.color.map((v,i)=>Math.min(1,v+(i===0?.19:.07))):def.color;
     const slide=mul(color,.97),receiver=mul(color,.61),edge=mul(color,1.19);
     const sidearm=def.shape==="pistol";
@@ -1546,10 +2026,29 @@ class Renderer {
     return g;
   }
   drawWeapon(state,optic){
-    if(optic&&optic!=="reflex")return;
+    if(state.player.lethalEquipped&&!(state.player.slashEnd>state.time)){
+      const id=state.player.lethalIndex;
+      const throwProgress=animationProgress(state.time,state.player.thrownAt,.42,1);
+      const sweep=Math.sin(Math.PI*throwProgress);
+      const pose=throwProgress===1?"lethal/"+id+"/"+Boolean(state.player.lethals[id]):"";
+      if(!pose||this.cachedWeaponPose!==pose){
+        const geo=this.gunGeometry.reset();
+        geo.transform(.20-.10*sweep,-.24+.16*sweep,.59+.21*sweep,-.21-.37*sweep,.18+.7*sweep);
+        geo.form(.025,-.09,-.08,.22,.18,.28,OPERATOR.glove,SURFACE.fabric,.84);
+        if(throwProgress>.82&&state.player.lethals[id]){
+          geo.form(0,.01,0,.15,.24,.14,THROWABLES[id].color,SURFACE.paint,.85);
+          geo.box(0,.145,0,.075,.065,.075,STEEL,SURFACE.metal);
+        }
+        this.weaponCount=this.upload(this.gunBuffer,geo,this.gl.DYNAMIC_DRAW);
+        this.cachedWeaponPose=pose;
+      }
+      this.draw(this.gunBuffer,this.weaponCount);
+      return;
+    }
     const p=state.player,slashing=p.slashEnd>state.time;
+    if(!slashing&&optic&&optic!=="reflex")return;
     const gun=slashing?p.loadout[SLOTS.knife]:p.loadout[p.slot];
-    const moving=p.motion>.001||p.reload>state.time||p.flash>state.time||slashing;
+    const moving=p.stride>.001||p.slideAmount>.001||p.runBlend>.001||p.reload>state.time||p.flash>state.time||slashing||state.time-p.repairBegan<BOARD_PLACE_TIME;
     const pose=moving?"":[gun.id,gun.level,optic,this.aspect].join("/");
     if(!pose||pose!==this.cachedWeaponPose){
       this.weaponCount=this.upload(this.gunBuffer,this.weapon(state,gun),this.gl.DYNAMIC_DRAW);
@@ -1557,14 +2056,17 @@ class Renderer {
     }
     this.draw(this.gunBuffer,this.weaponCount);
   }
-  resetTemporalHistory(){
-    this.temporal=null;
-    if(this.post)this.post.historyValid=false;
-  }
-  rayReflections(state,active){
+  rayReflections(state,active,reconstructed,shadows){
     const gl=this.gl,u=this.uniform,p=state.player;
     gl.uniform1f(u.rayMode,Number(active));
     if(!active)return;
+    gl.uniform3f(u.rayEye,p.x,playerEyeHeight(p),p.z);
+    gl.uniform3f(u.rayTint,...state.map.spec.light);
+    if(reconstructed){
+      this.bindRayGrid(state.map);
+      gl.uniform1f(u.rayShadows,Number(shadows!=="off"));
+      return;
+    }
     let first=null,second=null,a=Infinity,b=Infinity;
     for(const point of state.map.spec.lamps){
       const distance=(point[0]-p.x)**2+(point[1]-p.z)**2;
@@ -1573,16 +2075,15 @@ class Renderer {
     }
     if(!first){gl.uniform1f(u.rayMode,0);return;}
     second??=first;
-    gl.uniform3f(u.rayEye,p.x,1.53,p.z);
     gl.uniform3f(u.rayLampA,first[0],this.ceiling-.26,first[1]);
     gl.uniform3f(u.rayLampB,second[0],this.ceiling-.26,second[1]);
-    gl.uniform3f(u.rayTint,...state.map.spec.light);
   }
   render(state,quality,adaptiveScale=1,options=EFFECT_PRESETS[quality]) {
     const gl=this.gl,p=state.player;
     const output=this.resize(quality,adaptiveScale,options);
-    const temporal=this.temporalFrame(state,output);
-    gl.useProgram(this.program);
+    const highRays=options.rt==="high";
+    const reconstructed=this.useScene(highRays);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,this.atlas);
     if(!this.atlasUploaded&&atlasImage.complete&&atlasImage.naturalWidth){
       gl.bindTexture(gl.TEXTURE_2D,this.atlas);
@@ -1593,24 +2094,33 @@ class Renderer {
     gl.clearColor(...fog,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const flash=p.flash>state.time?1:0;
-    const bob=Math.sin(state.time*10)*p.motion*.028;
+    const optic=activeOptic(state);
     gl.uniform1f(this.uniform.waterTime,state.time%(TAU*10));
     gl.uniform1f(this.uniform.wetHighlights,Number(options.reflections));
     gl.uniform1f(this.uniform.materialDetail,[.84,.95,1,1.09][this.detail]);
-    gl.uniform2f(this.uniform.jitter,temporal.x,temporal.y);
     const fov=worldFov(state);
-    this.view([p.x,1.53+bob,p.z],p.yaw,p.pitch,fov,fog,flash);
-    this.rayReflections(state,options.rt==="high");
+    const eye=playerEyeHeight(p);
+    this.view([p.x,eye,p.z],p.yaw,p.pitch,fov,fog,flash);
+    this.rayReflections(state,highRays,reconstructed,options.shadows);
     gl.uniform1f(this.uniform.lamp,this.detail>0?1:.75);
     this.draw(this.staticBuffer,this.staticCount);
-    const actors=this.actors(state);
+    const actors=this.actors(state,eye,fov);
+    if(!optic&&(p.pitch<-.34||p.slideAmount>.20))this.playerLegs(actors,p);
     this.draw(this.dynamicBuffer,this.upload(this.dynamicBuffer,actors,gl.DYNAMIC_DRAW));
     this.drawEffects(state,options);
+    if(this.glassCount){
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      this.draw(this.glassBuffer,this.glassCount);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.uniform1f(this.uniform.rayMode,0);
     this.view([0,0,0],0,0,1.26,[.07,.065,.058],flash);
     gl.uniform1f(this.uniform.lamp,.48);
-    this.drawWeapon(state,activeOptic(state));
-    if(output)this.post.present(output,temporal.weight,output.fsr?this.fsr:null);
+    this.drawWeapon(state,optic);
+    if(output)this.post.present(output,output.fsr?this.fsr:null);
   }
 }

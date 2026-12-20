@@ -149,7 +149,8 @@ void main() {
   // Deringing: clamp to the range of the 4 nearest texels.
   vec3 mn = min(min(fC, gC), min(jC, kC));
   vec3 mx = max(max(fC, gC), max(jC, kC));
-  fragColor = vec4(clamp(aC / aW, mn, mx), 1.0);
+  vec3 bilinear = mix(mix(fC, gC, pp.x), mix(jC, kC, pp.x), pp.y);
+  fragColor = vec4(clamp(aW > 1.0e-5 ? aC / aW : bilinear, mn, mx), 1.0);
 }
 `;
 const FSR1_RCAS = FSR1_HEADER + `/*
@@ -233,7 +234,8 @@ class Fsr1Pass {
         input:gl.getUniformLocation(program,"u_in"),
         inputSize:gl.getUniformLocation(program,"u_inSize"),
         outputSize:gl.getUniformLocation(program,"u_outSize"),
-        sharpness:gl.getUniformLocation(program,"u_sharpness")
+        sharpness:gl.getUniformLocation(program,"u_sharpness"),
+        denoise:gl.getUniformLocation(program,"u_denoise")
       };
     }catch(error){
       gl.deleteProgram(program);
@@ -282,7 +284,7 @@ class Fsr1Pass {
     gl.uniform1i(pass.input,0);
     gl.uniform2f(pass.outputSize,this.width,this.height);
   }
-  present(texture,sceneWidth,sceneHeight){
+  present(texture,sceneWidth,sceneHeight,sharpness){
     const gl=this.gl;
     gl.viewport(0,0,this.width,this.height);
     gl.disable(gl.DEPTH_TEST);
@@ -291,7 +293,8 @@ class Fsr1Pass {
     gl.uniform2f(this.easu.inputSize,sceneWidth,sceneHeight);
     gl.drawArrays(gl.TRIANGLES,0,3);
     this.draw(this.rcas,this.texture,null);
-    gl.uniform1f(this.rcas.sharpness,Math.pow(2,-.2));
+    gl.uniform1f(this.rcas.sharpness,sharpness);
+    gl.uniform1i(this.rcas.denoise,1);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.enable(gl.DEPTH_TEST);
   }
