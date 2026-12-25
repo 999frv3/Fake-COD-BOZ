@@ -1,6 +1,6 @@
 # CAL:BAZ
 
-CAL:BAZ is a solo zombie survival game with eleven arenas and fifty rounds.
+CAL:BAZ is a solo zombie survival game with fifteen arenas, three modes (Survival, Horde, Blitz), and fifty rounds.
 
 ## Download
 

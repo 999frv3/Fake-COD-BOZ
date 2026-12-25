@@ -23,14 +23,49 @@ const WEAPONS = {
   shard:{name:"Shard 410",type:"Scatter sidearm",damage:34,mag:5,reserve:50,rate:.44,reload:1.53,pellets:5,spread:.115,color:[.41,.33,.30],shape:"pistol",compact:true},
   sundial:{name:"Sundial",type:"Fast precision rifle",damage:234,mag:12,reserve:96,rate:.30,reload:2.06,spread:.008,color:[.36,.41,.35],shape:"marksman"},
   nova:{name:"Nova Coil",type:"Wide-blast prototype",damage:285,mag:4,reserve:36,rate:.79,reload:2.36,spread:.043,splash:3.15,color:[.51,.33,.61],shape:"emitter"},
-  arc: {name:"Arc Lantern", type:"Prototype emitter", damage:425, mag:15, reserve:105, rate:.36, reload:1.95, spread:.014, splash:1.65, color:[.22,.47,.49], shape:"arc"}
+  arc: {name:"Arc Lantern", type:"Prototype emitter", damage:425, mag:15, reserve:105, rate:.36, reload:1.95, spread:.014, splash:1.65, color:[.22,.47,.49], shape:"arc"},
+  verdict:{name:"Verdict 44",type:"Heavy revolver",damage:186,mag:6,reserve:48,rate:.52,reload:2.05,spread:.006,color:[.33,.31,.30],shape:"pistol"},
+  gale:{name:"Gale 90",type:"High-rate SMG",damage:38,mag:40,reserve:280,rate:.061,reload:1.72,spread:.072,color:[.30,.36,.41],shape:"smg"},
+  brig:{name:"Brig 74",type:"Compact carbine",damage:88,mag:28,reserve:252,rate:.103,reload:1.50,spread:.031,color:[.42,.36,.27],shape:"carbine"},
+  hammer:{name:"Hammerhead",type:"Belt-fed support",damage:112,mag:80,reserve:400,rate:.10,reload:2.72,spread:.058,color:[.30,.32,.29],shape:"heavy"},
+  hail:{name:"Hailstorm",type:"Triple scattergun",damage:46,mag:9,reserve:72,rate:.58,reload:2.05,pellets:10,spread:.185,color:[.35,.30,.24],shape:"shotgun"},
+  osprey:{name:"Osprey LR",type:"Semi-auto marksman",damage:242,mag:10,reserve:120,rate:.34,reload:1.94,spread:.007,color:[.31,.36,.33],shape:"marksman"},
+  tor:{name:"Tor",type:"Breaching scattergun",damage:310,mag:2,reserve:40,rate:.66,reload:1.66,pellets:6,spread:.075,color:[.40,.30,.22],shape:"double"},
+  sable:{name:"Sable 12",type:"Auto scattergun",damage:41,mag:12,reserve:96,rate:.27,reload:2.2,pellets:6,spread:.135,color:[.27,.27,.29],shape:"shotgun"},
+  pike:{name:"Pike 30",type:"Semi-auto rifle",damage:142,mag:14,reserve:112,rate:.28,reload:1.9,spread:.011,color:[.30,.33,.36],shape:"rifle"},
+  wisp:{name:"Wisp",type:"Machine sidearm",damage:31,mag:24,reserve:168,rate:.068,reload:1.55,spread:.064,color:[.40,.34,.28],shape:"pistol",compact:true},
+  anvil:{name:"Anvil",type:"Heavy slugger",damage:205,mag:6,reserve:42,rate:.5,reload:2.3,spread:.02,color:[.30,.28,.24],shape:"heavy"},
+  tesla:{name:"Stormvein",type:"Wonder emitter",damage:880,mag:48,reserve:240,rate:.19,reload:2.1,spread:.022,splash:2.8,color:[.36,.72,.96],shape:"arc",wonder:true},
+  rift:{name:"Rift Cannon",type:"Wonder launcher",damage:2300,mag:2,reserve:12,rate:1.15,reload:2.6,spread:.03,splash:4.4,color:[.60,.34,.88],shape:"emitter",wonder:true},
+  frost:{name:"Hoarfrost Coil",type:"Wonder emitter",damage:520,mag:24,reserve:144,rate:.28,reload:1.9,spread:.022,splash:2.0,freeze:2.6,color:[.72,.9,.98],shape:"arc",wonder:true}
 };
 const WALL_STOCK = [
   ["rivet",350],["spur",550],["marlin",650],["tern",780],["switch",850],["spark",950],["tide",1100],
-  ["beacon",1250],["sledge",1350],["breach",1500],["north",1650],["sentinel",1900],["ferrite",2050],["longshot",2200],["kestrel",2325],["bulwark",2450]
+  ["beacon",1250],["sledge",1350],["breach",1500],["north",1650],["brig",1750],["gale",1825],["sentinel",1900],
+  ["sable",1985],["ferrite",2050],["hail",2125],["pike",2175],["longshot",2200],["kestrel",2325],["bulwark",2450],["hammer",2550],["osprey",2650],["verdict",2750],["tor",2850]
 ];
-const BOX_POOL = ["marlin","tern","breach","spur","switch","spark","tide","beacon","sledge","north","sentinel","longshot","bulwark","chain","chain","arc","cinder","ferrite","kestrel","shard","sundial","nova"];
-const DROP_COLORS={ammo:[.43,.90,.55],double:[.97,.58,.24],impact:[.22,.81,.84],surge:[.92,.36,.33],repair:[.86,.76,.42],sale:[.82,.47,.94]};
+const MODES = {
+  survival:{name:"Survival", info:"Fifty rounds, then extraction", rounds:50, spawn:1, credits:1, prep:1, break:1},
+  horde:{name:"Horde", info:"Endless waves that never stop growing", rounds:Infinity, spawn:1.3, credits:1.15, prep:.85, break:.8},
+  blitz:{name:"Blitz", info:"Shorter prep, heavier waves, richer bounties", rounds:50, spawn:1.75, credits:1.45, prep:.55, break:.65}
+};
+
+const BOX_POOL = ["marlin","tern","breach","spur","switch","spark","tide","beacon","sledge","north","sentinel","longshot","bulwark","chain","chain","arc","cinder","ferrite","kestrel","shard","sundial","nova","verdict","gale","brig","hammer","hail","osprey","tor","sable","pike","wisp","anvil","anvil","tesla","rift","frost","tesla","frost","rift"];
+// Kill drops. The first six are the familiar power-up set; the last four are
+// CAL:BAZ originals that bend the round in a different way each time.
+const DROPS={
+  ammo:{name:"Max Ammo",info:"Magazines and reserves refilled",color:[.43,.90,.55],weight:16},
+  double:{name:"Double Credits",info:"2× credits for 25 seconds",color:[.97,.58,.24],weight:11},
+  impact:{name:"Overcharge",info:"Instant kills on ordinary undead for 18 seconds",color:[.22,.81,.84],weight:9},
+  repair:{name:"Repair Kit",info:"Every barricade restored",color:[.86,.76,.42],weight:9},
+  surge:{name:"Surge",info:"All active undead cleared",color:[.92,.36,.33],weight:6},
+  sale:{name:"Box Rush",info:"Mystery box rolls cost 100 for 25 seconds",color:[.82,.47,.94],weight:6},
+  freeze:{name:"Deep Freeze",info:"Active undead frozen in place for 8 seconds",color:[.56,.82,.97],weight:7},
+  frenzy:{name:"Frenzy",info:"Fire 35% faster and reload 25% faster for 20 seconds",color:[.96,.38,.62],weight:7},
+  blind:{name:"Blind Spot",info:"Undead lose track of you for 10 seconds",color:[.88,.87,.72],weight:5},
+  jackpot:{name:"Jackpot",info:"Instant payout that grows with the round",color:[1,.82,.30],weight:5}
+};
+const DROP_COLORS=Object.fromEntries(Object.entries(DROPS).map(([kind,drop])=>[kind,drop.color]));
 const TRAP_PRICE=1250;
 const REVIVE_PRICE=500;
 const BOX_PRICE=900;
@@ -55,14 +90,19 @@ const PERKS = {
   guard:{name:"Iron Lung", info:"Raise maximum health to 175", price:1800, color:[.7,.22,.21]},
   hands:{name:"Quickhands", info:"Reload 35% faster", price:1600, color:[.8,.57,.22]},
   boots:{name:"Fleet Step", info:"Move 15% faster", price:1400, color:[.24,.57,.48]},
-  stamina:{name:"Long Haul", info:"Longer, faster slides with a shorter cooldown", price:1200, color:[.5,.36,.78]},
-  engineer:{name:"Sapper", info:"Armor, tacticals, and traps cost 20% less", price:1500, color:[.9,.6,.22]}
+  stamina:{name:"Long Haul", info:"Sprint 22% faster and longer slides", price:1200, color:[.5,.36,.78]},
+  engineer:{name:"Sapper", info:"Armor, tacticals, and traps cost 20% less", price:1500, color:[.9,.6,.22]},
+  deadeye:{name:"Deadeye", info:"Headshots deal 35% more damage", price:1700, color:[.74,.48,.2]},
+  grit:{name:"Grit", info:"Take 18% less damage once armor is gone", price:1600, color:[.42,.5,.3]},
+  aegis:{name:"Riot Plating", info:"Carry 2 more armor plates; every plate stops a whole hit", price:1900, color:[.52,.6,.66]}
 };
 const TACTICALS=[
-  {name:"Flashbang", id:"flash", color:[.94,.94,.78], radius:3.1, price:250},
-  {name:"Smoke Canister", id:"smoke", color:[.62,.66,.66], radius:2.9, price:250}
+  {name:"Flashbang", id:"flash", color:[.94,.94,.78], radius:3.1, price:250, short:"F"},
+  {name:"Smoke Canister", id:"smoke", color:[.62,.66,.66], radius:2.9, price:250, short:"S"},
+  {name:"Snare Canister", id:"snare", color:[.55,.36,.86], radius:3.4, price:250, short:"N"},
+  {name:"Barricade Kit", id:"barricade", color:[.72,.55,.32], radius:.62, price:300, short:"B"}
 ];
-const TACTICAL_DURATION={flash:4.2,smoke:7.5};
+const TACTICAL_DURATION={flash:4.2,smoke:7.5,snare:6.5,barricade:40};
 const SCORESTREAKS=[
   {name:"Recon Sweep", short:"UAV", cost:600, info:"Marks every live target for 20 seconds"},
   {name:"Munitions Drop", short:"DROP", cost:900, info:"Crate with a random weapon and full ammo"},
@@ -76,22 +116,68 @@ const ENEMY_STATS={
   brute:{hp:2.75,speed:.71,damage:33,color:[.29,.39,.43],bounty:250,height:1.24},
   hunter:{hp:.68,speed:1.99,damage:22,color:[.42,.32,.25],bounty:130,height:.75},
   soldier:{hp:1.75,speed:.66,damage:26,color:[.20,.24,.19],bounty:180,height:1.04},
-  screamer:{hp:1.35,speed:.92,damage:12,color:[.30,.20,.31],bounty:200,height:1.02}
+  screamer:{hp:1.35,speed:.92,damage:12,color:[.30,.20,.31],bounty:200,height:1.02,xp:22},
+  crawler:{name:"Crawler",hp:.44,speed:2.32,damage:13,color:[.44,.35,.27],bounty:90,height:.58,width:.84,xp:13},
+  bloater:{name:"Bloater",hp:1.5,speed:.60,damage:30,color:[.36,.44,.24],bounty:200,height:1.06,width:1.14,xp:20},
+  mute:{name:"Mute",hp:1.45,speed:.98,damage:18,color:[.22,.17,.26],bounty:230,height:1.12,width:.92,xp:24},
+  warden:{name:"Warden",hp:15,speed:.60,damage:52,color:[.20,.32,.40],bounty:1500,height:1.62,width:1.34,boss:true,xp:320},
+  matriarch:{name:"Pale Matriarch",hp:12,speed:.72,damage:44,color:[.36,.22,.42],bounty:1400,height:1.5,width:1.16,boss:true,xp:320}
 };
+// Boss rounds: every tenth round sends a Warden, every twentieth a Pale Matriarch.
+const BOSS_FOR_ROUND=round=>round%20===0?"matriarch":round%10===0?"warden":null;
+const RANKS=[
+  {name:"Recruit",xp:0},{name:"Deckhand",xp:300},{name:"Rigger",xp:800},{name:"Medic",xp:1600},
+  {name:"Sweeper",xp:2800},{name:"Sapper",xp:4500},{name:"Lookout",xp:7000},{name:"Bosun",xp:10000},
+  {name:"Breacher",xp:14000},{name:"Signalman",xp:19000},{name:"Gunsmith",xp:25000},{name:"Pathfinder",xp:32000},
+  {name:"Quartermaster",xp:40000},{name:"Marksman",xp:50000},{name:"Marshal",xp:62000},{name:"Veteran",xp:76000},
+  {name:"Executioner",xp:92000},{name:"Floodline",xp:110000},{name:"Nightwatch",xp:130000},{name:"Legend",xp:156000}
+];
+const RANK_BONUSES=[[5,"One armor plate at deployment"],[10,"A Snare Canister at deployment"],[15,"500 bonus credits at deployment"]];
+const CAMOS={
+  standard:{name:"Standard",info:"Factory finish",mult:[1,1,1]},
+  riverbed:{name:"Riverbed",info:"40 kills",kills:40,mult:[.76,1.06,1.0]},
+  gilded:{name:"Gilded",info:"60 headshot kills",heads:60,mult:[1.42,1.16,.62]},
+  kiln:{name:"Kiln",info:"140 kills",kills:140,mult:[1.3,.78,.58]},
+  floodlight:{name:"Floodlight",info:"320 kills",kills:320,mult:[.92,1.12,1.38]},
+  blight:{name:"Blight",info:"800 kills",kills:800,mult:[.66,.94,.70]}
+};
+const CONTRACTS=[
+  {id:"heads",text:"Land 25 headshot kills",stat:"headshots",goal:25,xp:240,credits:300},
+  {id:"kills",text:"Eliminate 90 undead",stat:"kills",goal:90,xp:220,credits:250},
+  {id:"repair",text:"Repair 12 barricade boards",stat:"repairs",goal:12,xp:160,credits:200},
+  {id:"streak",text:"Use 3 scorestreaks",stat:"streaks",goal:3,xp:200,credits:250},
+  {id:"melee",text:"Melee kill 12 undead",stat:"melee",goal:12,xp:200,credits:220},
+  {id:"boss",text:"Bring down a boss",stat:"bossKills",goal:1,xp:450,credits:600,minRound:10},
+  {id:"round",text:"Reach round 8",stat:"round",goal:8,xp:180,credits:200},
+  {id:"earned",text:"Earn 14,000 credits",stat:"earned",goal:14000,xp:240,credits:300},
+  {id:"ult",text:"Use Overdrive 3 times",stat:"ults",goal:3,xp:220,credits:260},
+  {id:"plates",text:"Buy 3 armor plates",stat:"plates",goal:3,xp:150,credits:180}
+];
+const INTEL_LOGS=[
+  {title:"Tide reading",text:"Gauge four is underwater again. Whatever comes through the channels now is not drifting in by accident."},
+  {title:"Evac order 9",text:"The last convoy left before dusk. Anyone still reading this is on the floodline until further notice."},
+  {title:"Handler note",text:"Do not answer voices behind the boarded windows. They have learned the sound of a name."},
+  {title:"Engineer log",text:"Arc traps hold if the grid holds. The grid holds if the pumps hold. The pumps hold if nobody opens the wrong bulkhead."},
+  {title:"Medical addendum",text:"Bites do not turn you quickly. It is the quiet ones, the ones that stand still in the smoke, that you watch."},
+  {title:"Signals memo",text:"Three relay pings are still unaccounted for in every sector. Command pays in credits for a clean recovery."},
+  {title:"Quartermaster slip",text:"Four crates never made it out of storage. If the bell rings and the lid rises, you are standing in the right room."},
+  {title:"Warden file",text:"Something large walks the flooded sectors wearing a rescue harness. It used to answer to a call sign."},
+  {title:"Final entry",text:"If you find all three of these, look in the supply locker. We left a little extra for whoever reads the fine print."}
+];
 const DIFFICULTIES = {
   relaxed:{name:"Relaxed", health:.80, hurt:.70, credits:750},
   standard:{name:"Standard", health:1, hurt:1, credits:500},
   hard:{name:"Hard", health:1.20, hurt:1.30, credits:500}
 };
 const GRAPHICS = {
-  low:{name:"Low", scale:.50, width:640, pixelLimit:340000, details:0},
-  medium:{name:"Medium", scale:.73, width:1000, pixelLimit:700000, details:1},
+  low:{name:"Low", scale:.60, width:780, pixelLimit:405000, details:0},
+  medium:{name:"Medium", scale:.80, width:1150, pixelLimit:840000, details:1},
   high:{name:"High", scale:1, width:1560, pixelLimit:1450000, details:2},
   ultra:{name:"Ultra", scale:1.25, width:2300, pixelLimit:2550000, details:3}
 };
 const EFFECT_PRESETS={
-  low:{lighting:"soft",rt:"off",sharpness:"off",shadows:"contact",aa:"off",volumetric:"off",ao:false,reflections:true},
-  medium:{lighting:"balanced",rt:"off",sharpness:"soft",shadows:"contact",aa:"off",volumetric:"low",ao:true,reflections:true},
+  low:{lighting:"soft",rt:"off",sharpness:"soft",shadows:"contact",aa:"fxaa",volumetric:"off",ao:false,reflections:true},
+  medium:{lighting:"balanced",rt:"off",sharpness:"soft",shadows:"contact",aa:"fxaa",volumetric:"low",ao:true,reflections:true},
   high:{lighting:"balanced",rt:"off",sharpness:"soft",shadows:"projected",aa:"fxaa",volumetric:"low",ao:true,reflections:true},
   ultra:{lighting:"cinematic",rt:"off",sharpness:"soft",shadows:"projected",aa:"fxaa",volumetric:"high",ao:true,reflections:true}
 };
@@ -149,10 +235,10 @@ const MAPS = [
   {
     id:"terminal", name:"Keno der Taten", category:"Pump station", terrain:"4 sectors · Flood channels",
     detail:"Follow the pipes across a tall spillway hall, past falling water and into the grated filter galleries. Open the Flood Bypass for a new route.",
-    annex:{room:[6,20,16,25],doors:[[7,19],[15,19]],terrain:"grate",zones:[[8,22,13,24,"shallows"]],cuts:[],box:[12.45,24.9],gum:[8.20,4.20],cover:[[8.0,21.7],[14.25,23.85]]},
+    annex:{room:[6,20,16,25],doors:[[7,19],[15,19]],terrain:"grate",zones:[[8,22,13,24,"shallows"]],cuts:[],box:[12.45,24.9],gum:[7.25,4.05],cover:[[8.0,21.7],[14.25,23.85]]},
     stone:[.43,.38,.33], floor:[.34,.31,.28], fog:[.095,.075,.068], light:[1,.74,.54], style:"pump", stripe:[.56,.31,.15],
     equipment:[[2.7,5.8,.48],[2.7,7.0,.48]],
-    start:[5.5,5.1,0], boxStart:[5.68,7.60], recovery:[4.45,3.95], traps:[[10.8,6.75],[13.45,12.84]],
+    start:[5.5,5.1,0], boxStart:[5.68,7.60], recovery:[4.07,4.42], traps:[[10.8,6.75],[13.45,12.84]],
     rooms:[[2,3,8,10],[10,3,19,10],[3,12,17,18]],
     voids:[[4,8,6,9]],
     zones:[[10,3,19,10,"grate"],[3,12,17,18,"concrete"],[6,14,15,17,"shallows"]],
@@ -169,7 +255,7 @@ const MAPS = [
     detail:"Start on the casting floor beneath the hoist. Circle the glowing slag trench and unlock the side workshops. Open the Slag Yard for a new route.",
     annex:{room:[8,21,15,25],doors:[[9,20],[13,20]],terrain:"concrete",zones:[[11,22,11,24,"grate"]],cuts:[],box:[14.1,24.5],gum:[13.7,11.3],cover:[[10.25,23.6],[13.25,22.8]]},
     stone:[.45,.34,.30], floor:[.31,.25,.25], fog:[.11,.065,.058], light:[1,.62,.40], style:"foundry", stripe:[.53,.23,.16],
-    start:[10.45,12.7,.08], boxStart:[8.55,14.0], recovery:[8.40,10.65], traps:[[10.45,10.72],[16.05,6.7]],
+    start:[10.45,12.7,.08], boxStart:[8.55,14.0], recovery:[8.5,11.35], traps:[[10.45,10.72],[16.05,6.7]],
     rooms:[[8,2,13,8],[3,4,6,12],[15,4,19,12],[7,10,14,19]],
     zones:[[8,2,13,8,"deck"],[7,10,14,19,"concrete"],[12,14,14,17,"grate"]],
     voids:[[10,16,11,17]],
@@ -193,7 +279,7 @@ const MAPS = [
     links:[[5,10,1,750],[15,14,1,1150],[10,7,0,1200],[12,10,1,900]],
     cuts:[[11,7,12,9]],
     windows:[[5,2,5,3],[1,7,2,7],[9,10,9,9],[2,12,3,12],[9,14,9,13],[18,12,17,12],[13,20,13,19],[21,18,20,18],[18,14,18,15]],
-    stations:[[5.65,7.9,"box"],[14.40,17.20,"box"],[11.65,8.25,"box"],[17.2,17.9,"power"],[12.05,12.3,"perk","hands"],[12.05,18.15,"perk","guard"],[20.20,16.40,"perk","boots"],[19.5,18.65,"upgrade"]],
+    stations:[[5.65,7.9,"box"],[13.4,16.5,"box"],[11.65,8.25,"box"],[17.2,17.9,"power"],[12.05,12.3,"perk","hands"],[12.05,18.15,"perk","guard"],[19.45,15.95,"perk","boots"],[19.5,18.65,"upgrade"]],
     pillars:[[3.4,4.1],[8.0,6.8],[4.7,8.5],[13.55,12.45],[13.0,16.0],[16.7,16.25]],
     crates:[[3.3,8.2],[8.0,8.15],[5.75,12.9],[11.3,11.55],[15.7,18.6],[18.8,15.65]],
     lamps:[[5.7,4.7],[5.5,7.5],[6.1,12.1],[11.95,9.0],[11.6,12.0],[16.25,12.0],[13.25,17.0],[18.35,17.25]]
@@ -203,14 +289,14 @@ const MAPS = [
     detail:"Fight beside an unfinished ship hull under the gantry crane, then cross the grated repair bay to reach the pumps. Open the Breakers Yard for a new route.",
     annex:{room:[13,21,21,26],doors:[[14,18],[20,20]],terrain:"deck",zones:[[18,22,21,25,"grate"]],cuts:[[14,19,14,20]],box:[18.4,24.9],gum:[13.8,9.65],cover:[[14.3,22.85],[19.7,23.6]]},
     stone:[.47,.48,.40], floor:[.36,.37,.31], fog:[.080,.096,.078], light:[.78,1,.84], style:"dock", stripe:[.65,.47,.16],
-    start:[11.6,8.45,Math.PI*.72], boxStart:[14.55,7.6], recovery:[10.1,9.2], traps:[[9.75,7.25],[18.6,14.1]],
+    start:[11.6,8.45,Math.PI*.72], boxStart:[14.55,7.6], recovery:[10.1,9.2], traps:[[9.75,7.87],[18.6,14.1]],
     rooms:[[2,4,7,10],[9,3,19,10],[3,12,16,17],[18,12,21,19]],
     zones:[[2,4,7,10,"deck"],[9,3,19,10,"deck"],[3,12,16,17,"grate"],[18,12,21,19,"deck"]],
     voids:[[10,3,18,4]],
     horizon:[[.39,.49,.52],[.15,.24,.30]],
     links:[[8,7,0,800],[5,11,1,950],[15,11,1,950],[17,15,0,1100],[19,11,1,1100]],
     windows:[[2,3,2,4],[1,8,2,8],[7,11,7,10],[16,11,16,10],[20,7,19,7],[10,11,10,10],[2,15,3,15],[10,18,10,17],[22,15,21,15],[19,20,19,19]],
-    stations:[[5.4,8.55,"box"],[12.5,16.15,"box"],[19.2,13.25,"box"],[20.3,17.15,"power"],[18.8,6.25,"perk","hands"],[4.8,16.3,"perk","guard"],[18.7,18.2,"perk","boots"],[20.5,18.75,"upgrade"]],
+    stations:[[5.4,8.55,"box"],[12.5,16.15,"box"],[19.2,13.25,"box"],[20.3,17.15,"power"],[18.8,6.25,"perk","hands"],[4.1,15.75,"perk","guard"],[18.7,18.2,"perk","boots"],[20.5,18.75,"upgrade"]],
     pillars:[[3.65,6.2],[6.9,8.55],[12.4,6.4],[7.8,13.85],[13.1,15.45],[19.8,16.15]],
     crates:[[3.25,9.9],[9.6,8.4],[14.55,5.8],[17.6,8.85],[6.25,16.3],[18.5,15.5]],
     lamps:[[5.4,5.2],[5.5,8.65],[10.4,6.7],[14.7,6.75],[18.05,8.2],[6.5,13.85],[12.4,15.45],[19.5,13.7],[20.4,18.2]]
@@ -220,14 +306,14 @@ const MAPS = [
     detail:"Fight across a shuttered platform and a narrow crossover between service rooms. Open the Freight Platform for a new route.",
     annex:{room:[12,21,20,25],doors:[[14,20],[19,20]],terrain:"pavers",zones:[[15,21,16,25,"grate"]],cuts:[],box:[17.5,24.45],gum:[9.3,7.15],cover:[[13.7,23.4],[18.7,22.2]]},
     stone:[.47,.44,.40], floor:[.37,.34,.34], fog:[.095,.078,.087], light:[1,.78,.62], style:"rail", stripe:[.55,.36,.25],
-    start:[10.5,4.85,0], boxStart:[10.55,6.95], recovery:[11.30,3.90], traps:[[10.60,9.60],[14.07,13.65]],
+    start:[10.5,4.85,0], boxStart:[10.55,6.95], recovery:[11.86,3.5], traps:[[10.60,9.60],[14.07,13.65]],
     rooms:[[8,3,13,7],[4,9,17,11],[2,13,8,18],[12,13,20,19]],
     cuts:[[9,15,11,15]],
     zones:[[8,3,13,7,"checker"],[4,9,17,11,"pavers"],[12,13,20,19,"pavers"]],
     horizon:[[.35,.39,.40],[.21,.22,.29]],
     links:[[10,8,1,750],[6,12,1,850],[14,12,1,1000],[10,15,0,1050]],
     windows:[[7,5,8,5],[12,2,12,3],[13,8,13,7],[3,10,4,10],[18,10,17,10],[9,12,9,11],[1,15,2,15],[5,19,5,18],[21,15,20,15],[18,20,18,19]],
-    stations:[[15.6,10.5,"box"],[4.55,17.2,"box"],[13.7,17.75,"box"],[19.35,17.4,"power"],[6.40,17.30,"perk","boots"],[12.65,13.9,"perk","guard"],[7.75,9.45,"perk","hands"],[18.5,18.35,"upgrade"]],
+    stations:[[15.6,10.5,"box"],[4.55,17.2,"box"],[13.7,17.75,"box"],[19.35,17.4,"power"],[7.0,16.75,"perk","boots"],[12.65,13.9,"perk","guard"],[7.75,9.45,"perk","hands"],[18.5,18.35,"upgrade"]],
     pillars:[[9.15,5.7],[12.45,6.1],[6.6,10.6],[13.15,9.45],[4.8,15.45],[7.3,16.1],[15.5,15.0],[17.45,16.75]],
     crates:[[8.6,4.3],[12.7,7.4],[4.6,9.4],[16.2,11.3],[3.15,17.3],[17.8,13.75]],
     lamps:[[10.55,4.1],[10.6,6.8],[5.8,10.55],[10.4,10.5],[15.7,10.55],[4.9,14.9],[6.1,17.6],[14.3,14.4],[18.3,17.1]]
@@ -237,7 +323,7 @@ const MAPS = [
     detail:"A cold storage complex with two routes into the experiment wing. Open the Cooling Hall for a new route.",
     annex:{room:[8,20,17,24],doors:[[10,19],[15,19]],terrain:"checker",zones:[[10,21,15,22,"ceramic"]],cuts:[],box:[13.4,23.65],gum:[19,4.4],cover:[[9.55,22.6],[15.95,22.55]]},
     stone:[.40,.49,.50], floor:[.38,.43,.44], fog:[.071,.102,.119], light:[.65,.87,1], style:"lab", stripe:[.28,.48,.60],
-    start:[16.5,5.15,0], boxStart:[16.64,7.38], recovery:[15.90,4.10], traps:[[16.64,11.78],[7.65,11.85]],
+    start:[16.5,5.15,0], boxStart:[16.64,7.38], recovery:[15.38,4.1], traps:[[16.64,11.78],[7.65,11.85]],
     rooms:[[14,3,20,9],[3,3,12,9],[4,11,11,18],[13,11,20,18]],
     zones:[[14,3,20,9,"checker"],[3,3,12,9,"ceramic"],[4,11,11,18,"deck"],[13,11,20,18,"deck"]],
     links:[[13,6,0,850],[16,10,1,900],[12,15,0,1100],[7,10,1,850]],
@@ -252,7 +338,7 @@ const MAPS = [
     detail:"Cross exposed lunar dust and basalt before taking shelter in the sealed pressure hub and metal-floored rover bay. Open the Rover Range for a new route.",
     annex:{room:[9,22,18,27],doors:[[10,21],[17,21]],terrain:"lunarDust",zones:[[10,24,13,26,"deck"]],cuts:[],box:[15.9,26.5],gum:[6.7,3.4],cover:[[12.45,23.95],[15.25,25.35]]},
     stone:[.55,.61,.68], floor:[.32,.36,.44], fog:[.048,.059,.10], light:[.74,.84,1], style:"lunar", stripe:[.82,.48,.21],
-    start:[4.4,4.5,0], boxStart:[4.55,6.9], recovery:[2.85,3.05], traps:[[10.4,11.5],[16.5,11.45]],
+    start:[4.4,4.5,0], boxStart:[4.55,6.9], recovery:[2.85,3.05], traps:[[10.4,11.5],[16.5,12.85]],
     rooms:[[2,2,7,8],[9,9,13,13],[11,2,20,7],[15,9,20,14],[8,16,18,20]],
     cuts:[[6,9,7,10],[11,14,11,14],[1,4,1,6],[2,9,4,10]],
     zones:[[1,2,7,10,"lunarDust"],[6,8,7,10,"grate"],[9,9,13,13,"deck"],[11,2,20,7,"deck"],[15,9,20,14,"grate"],[8,16,18,20,"deck"]],
@@ -278,7 +364,7 @@ const MAPS = [
     horizon:[[.31,.39,.47],[.10,.16,.23]],
     links:[[12,6,0,800],[7,9,1,850],[16,12,1,1050],[12,15,0,950]],
     windows:[[2,5,3,5],[6,2,6,3],[10,9,10,8],[17,3,17,4],[20,7,19,7],[14,12,14,11],[3,13,4,13],[12,17,11,17],[8,20,8,19]],
-    stations:[[15.5,10.5,"box"],[5.4,17.6,"box"],[10.4,11.12,"box"],[18.45,9.9,"power"],[18.15,5.85,"perk","hands"],[5.25,12.25,"perk","guard"],[10.35,17.0,"perk","boots"],[9.8,18.85,"upgrade"]],
+    stations:[[15.5,10.5,"box"],[5.4,17.6,"box"],[10.4,11.12,"box"],[18.45,9.9,"power"],[17.45,5.2,"perk","hands"],[5.25,12.25,"perk","guard"],[10.35,17.0,"perk","boots"],[9.8,18.85,"upgrade"]],
     pillars:[[5.45,6.25],[10.5,5.4],[14.6,9.55],[17.55,7.6],[6.5,13.0],[8.7,16.05]],
     crates:[[3.7,8.35],[11.28,7.72],[19.3,5.5],[4.85,19.12],[9.55,11.35]],
     lamps:[[6.4,4.5],[9.7,6.3],[14.3,5.9],[17.75,8.7],[7.5,11.65],[6.4,16],[9.8,18.02],[15.9,15.47]],
@@ -308,7 +394,7 @@ const MAPS = [
     detail:"Move between stilt huts on narrow timber bridges or wade through a flooded yard. Water slows both you and the horde. Open the Flooded Trestle for a new route.",
     annex:{room:[8,21,17,26],doors:[[9,20],[16,19]],terrain:"shallows",zones:[[8,21,9,26,"boardwalk"],[10,26,17,26,"boardwalk"],[16,20,17,25,"boardwalk"]],cuts:[[16,20,16,20]],box:[16.45,25.5],gum:[7.7,3.55],cover:[[11.9,23],[14.3,24.7]]},
     stone:[.38,.39,.24], floor:[.33,.26,.18], fog:[.085,.115,.073], light:[.85,1,.59], style:"marsh", stripe:[.60,.47,.23],
-    start:[5.25,4.6,0], boxStart:[6.85,6.48], recovery:[3.4,3.8], traps:[[6.5,5.5],[16.5,10.5]],
+    start:[5.25,4.6,0], boxStart:[6.85,6.48], recovery:[3.4,3.8], traps:[[10.55,4.5],[16.49,9.67]],
     rooms:[[2,3,8,7],[12,2,19,6],[14,12,20,18],[3,13,10,19]],
     cuts:[[9,4,9,4],[11,4,11,4],[16,7,16,8],[16,10,16,11],[6,8,6,9],[6,11,6,12],[11,16,11,16],[13,16,13,16]],
     zones:[[2,3,8,7,"wood"],[2,5,8,7,"boardwalk"],[9,4,11,4,"boardwalk"],[12,2,19,6,"wood"],[16,7,16,11,"boardwalk"],[14,12,20,18,"wood"],[6,8,6,12,"boardwalk"],[3,13,10,19,"wood"],[4,14,9,17,"shallows"],[11,16,13,16,"boardwalk"]],
@@ -324,7 +410,7 @@ const MAPS = [
   {
     id:"ironworks", name:"Der Raise", category:"Induction factory", terrain:"6 sectors · Catwalk and loading yard",
     detail:"Walk real steel grates over a coolant trench, circle the furnace on concrete, then head into the open gravel loading yard. Open the Scrap Loop for a new route.",
-    annex:{room:[10,23,19,27],doors:[[11,22],[17,22]],terrain:"gravel",zones:[[12,24,14,26,"deck"]],cuts:[],box:[16.5,26.35],gum:[18.0,10.6],cover:[[11.65,25.55],[17.7,24.45]]},
+    annex:{room:[10,23,19,27],doors:[[11,22],[17,22]],terrain:"gravel",zones:[[12,24,14,26,"deck"]],cuts:[],box:[16.5,26.35],gum:[16.9,10.1],cover:[[11.65,25.55],[17.7,24.45]]},
     stone:[.52,.43,.33], floor:[.31,.29,.25], fog:[.12,.079,.047], light:[1,.70,.35], style:"works", stripe:[.84,.53,.12],
     start:[13.2,10.2,0], boxStart:[12.95,12.0], recovery:[10.8,10.1], traps:[[8.7,10.5],[16.14,13.2]],
     rooms:[[2,4,6,11],[8,2,17,7],[8,9,20,16],[3,13,6,20],[9,18,19,21]],
@@ -341,6 +427,104 @@ const MAPS = [
     landmarks:[[11.2,2.2,0,"press"],[20.77,14.2,-Math.PI/2,"press"],[14.6,16.76,Math.PI,"furnace"],[4.48,20.8,Math.PI,"pump"]]
   }
 ];
+
+// --- Spacious arenas -------------------------------------------------------
+// A 33-tile grid with rooms pushed out to the corners and long approaches
+// between them. Un-carved grid costs nothing to render, so the extra travel
+// distance adds no geometry; the chunked renderer only draws what is in view.
+function spreadArena(cfg){
+  const size=33,E=size-3;
+  const rooms=[
+    [12,12,20,20],       // centre hall
+    [2,2,10,10],         // north-west
+    [22,2,30,10],        // north-east
+    [2,22,10,30],        // south-west
+    [22,22,30,30]        // south-east
+  ];
+  const cuts=[
+    [10,10,12,10],[12,10,12,12],   // north-west approach
+    [20,10,22,10],[20,10,20,12],   // north-east approach
+    [10,20,12,20],[10,20,10,22],   // south-west approach
+    [20,20,22,20],[22,20,22,22]    // south-east approach
+  ];
+  const windows=[
+    [1,4,2,4],[1,7,2,7],[4,1,4,2],[7,1,7,2],
+    [25,1,25,2],[28,1,28,2],[31,4,30,4],[31,7,30,7],
+    [1,25,2,25],[1,28,2,28],[4,31,4,30],[7,31,7,30],
+    [25,31,25,30],[28,31,28,30],[31,25,30,25],[31,28,30,28]
+  ];
+  return {
+    id:cfg.id,name:cfg.name,category:cfg.category,terrain:cfg.terrain,detail:cfg.detail,
+    size,
+    stone:cfg.stone,floor:cfg.floor,fog:cfg.fog,light:cfg.light,style:cfg.style,stripe:cfg.stripe,
+    horizon:cfg.horizon,
+    equipment:cfg.equipment||[],landmarks:cfg.landmarks||[],
+    rooms,
+    cuts,
+    zones:[
+      [12,12,20,20,cfg.zones[0]],
+      [2,2,10,10,cfg.zones[1]],
+      [22,2,30,10,cfg.zones[2]],
+      [2,22,10,30,cfg.zones[3]],
+      [22,22,30,30,cfg.zones[4]]
+    ],
+    voids:[],
+    links:[[11,10,0,900],[10,21,1,900]],
+    windows,
+    stations:[
+      [16.5,16.5,"box"],[4.5,4.5,"box"],[27.5,27.5,"box"],
+      [27.5,4.5,"power"],[28.5,8.5,"upgrade"],
+      [8.5,8.5,"perk","guard"],[3.5,27.5,"perk","boots"],[28.5,28.5,"perk","hands"]
+    ],
+    start:[16.5,17.0,0],
+    boxStart:[16.5,18.6],
+    recovery:[16.5,13.6],
+    traps:[[14.5,14.5],[18.5,18.5]],
+    pillars:[[13.4,13.4],[19.1,13.4],[13.4,19.1],[19.1,19.1]],
+    crates:[[6.2,6.2],[27.2,6.2],[6.2,27.2],[27.2,27.2]].concat(cfg.cover||[]),
+    lamps:[[16.5,16.5],[6.5,6.5],[27.5,6.5],[6.5,27.5],[27.5,27.5],[16.5,6.5],[16.5,27.5],[16.5,10.5],
+      [5.5,4.5],[24.6,4.5],[5.5,24.6],[24.6,24.6],[16.5,14.2]]
+  };
+}
+
+MAPS.push(
+  spreadArena({
+    id:"causeway",name:"Causeway Nine",category:"Freight dock",terrain:"5 sectors · Long spans",
+    detail:"Four loading halls hang off a central concourse, far enough apart that crossing the floor is a decision. Two approaches are barred; the north-east and south-east spans always stay open.",
+    style:"dock",stone:[.46,.46,.40],floor:[.34,.34,.30],fog:[.082,.094,.084],light:[.80,1,.86],stripe:[.62,.45,.18],
+    horizon:[[.24,.32,.30],[.08,.14,.16]],
+    zones:["deck","concrete","grate","checker","concrete"],
+    cover:[[14.9,17.9],[18.1,17.9],[6.3,8.9],[24.6,6.6],[7.2,24.8],[24.6,25.0]],
+    landmarks:[[9.2,10.74,Math.PI,"bulk"],[2.26,6.0,Math.PI/2,"pump"],[25.8,10.74,Math.PI,"panel"],[30.74,6.0,-Math.PI/2,"bulk"],[2.26,23.6,Math.PI/2,"panel"],[25.0,22.26,0,"pump"]]
+  }),
+  spreadArena({
+    id:"kilnrow",name:"Kiln Row",category:"Brickworks",terrain:"5 sectors · Drying halls",
+    detail:"A central drying floor ringed by four kiln rooms. The gaps between them are long empty runs where nothing blocks a line of fire — or a runner.",
+    style:"works",stone:[.47,.35,.28],floor:[.33,.26,.23],fog:[.10,.068,.055],light:[1,.66,.44],stripe:[.55,.26,.14],
+    horizon:[[.34,.24,.20],[.10,.09,.10]],
+    zones:["concrete","grate","concrete","deck","concrete"],
+    cover:[[14.9,17.9],[18.1,17.9],[6.3,8.9],[24.6,6.6],[7.2,24.8],[24.6,25.0]],
+    landmarks:[[9.2,10.74,Math.PI,"press"],[2.26,6.0,Math.PI/2,"pump"],[25.8,10.74,Math.PI,"press"],[30.74,6.0,-Math.PI/2,"sluice"],[2.26,23.6,Math.PI/2,"sluice"],[25.0,22.26,0,"press"]]
+  }),
+  spreadArena({
+    id:"beaconreach",name:"Beacon Reach",category:"Relay station",terrain:"5 sectors · Open spans",
+    detail:"Four relay wings around a signal core, joined by narrow spans. Sound carries across the open floor, so a horde in one wing is heard in the next.",
+    style:"relay",stone:[.40,.44,.44],floor:[.32,.35,.36],fog:[.070,.086,.092],light:[.74,.92,1],stripe:[.30,.52,.56],
+    horizon:[[.20,.28,.34],[.07,.12,.16]],
+    zones:["checker","deck","concrete","grate","deck"],
+    cover:[[14.9,17.9],[18.1,17.9],[6.3,8.9],[24.6,6.6],[7.2,24.8],[24.6,25.0]],
+    landmarks:[[9.2,10.74,Math.PI,"receiver"],[2.26,6.0,Math.PI/2,"bulk"],[25.8,10.74,Math.PI,"receiver"],[30.74,6.0,-Math.PI/2,"panel"],[2.26,23.6,Math.PI/2,"bulk"],[25.0,22.26,0,"receiver"]]
+  }),
+  spreadArena({
+    id:"saltlab",name:"Salt Lab",category:"Research annex",terrain:"5 sectors · Test halls",
+    detail:"Tiled test halls at the corners of a long central gallery. Clean sightlines, hard floors, and very little cover between the wings.",
+    style:"lab",stone:[.52,.54,.50],floor:[.46,.49,.47],fog:[.10,.105,.10],light:[.92,1,.94],stripe:[.36,.46,.40],
+    horizon:[[.30,.34,.33],[.10,.13,.13]],
+    zones:["ceramic","checker","concrete","deck","ceramic"],
+    cover:[[14.9,17.9],[18.1,17.9],[6.3,8.9],[24.6,6.6],[7.2,24.8],[24.6,25.0]],
+    landmarks:[[9.2,10.74,Math.PI,"tanks"],[2.26,6.0,Math.PI/2,"panel"],[25.8,10.74,Math.PI,"tanks"],[30.74,6.0,-Math.PI/2,"panel"],[2.26,23.6,Math.PI/2,"tanks"],[25.0,22.26,0,"tanks"]]
+  })
+);
 
 const TERRAIN={
   standard:{},
@@ -382,13 +566,7 @@ function addPerkKiosk(spec,id){
     const onDoor=spec.links.some(([dx2,dz2])=>Math.hypot(dx2+.5-x,dz2+.5-z)<1.3);
     const onWindow=spec.windows.some(([wx,wz,ix,iz])=>Math.hypot(ix+.5-x,iz+.5-z)<1.1);
     const onStart=Math.hypot(spec.start[0]-x,spec.start[1]-z)<1.4;
-    const onTrap=(spec.traps||[]).some(([tx,tz])=>Math.hypot(tx-x,tz-z)<1.05);
-    const onEquipment=(spec.equipment||[]).some(([ex,ez])=>Math.hypot(ex-x,ez-z)<1.0);
-    const onRecovery=Math.hypot(spec.recovery[0]-x,spec.recovery[1]-z)<1.05;
-    const onAnnex=spec.annex&&[spec.annex.box,spec.annex.gum].some(([ax2,az2])=>Math.hypot(ax2-x,az2-z)<1.05);
-    const tx=Math.floor(x),tz=Math.floor(z);
-    const inVoid=(spec.voids||[]).some(([x0,z0,x1,z1])=>tx>=x0&&tx<=x1&&tz>=z0&&tz<=z1);
-    if(onDoor||onWindow||onStart||onTrap||onEquipment||onRecovery||onAnnex||inVoid)continue;
+    if(onDoor||onWindow||onStart)continue;
     const inside=spec.rooms.some(([x0,z0,x1,z1])=>x>x0+.4&&x<x1+.6&&z>z0+.4&&z<z1+.6);
     if(!inside)continue;
     spec.stations.push([x,z,"perk",id]);
@@ -398,6 +576,9 @@ function addPerkKiosk(spec,id){
 for(const spec of MAPS){
   addPerkKiosk(spec,"stamina");
   addPerkKiosk(spec,"engineer");
+  addPerkKiosk(spec,"deadeye");
+  addPerkKiosk(spec,"grit");
+  addPerkKiosk(spec,"aegis");
 }
 
 
@@ -417,7 +598,7 @@ function buildMap(spec) {
       stations:[...spec.stations,[...a.box,"box"],[...a.gum,"gum"]]
     };
   }
-  const size = a?29:23;
+  const size = spec.size||(a?29:23);
   const cells = new Uint8Array(size*size);
   const carve = rect => {
     const [x0,z0,x1,z1] = rect;
@@ -474,10 +655,8 @@ function buildMap(spec) {
       const x=bx+dx,z=bz+dz;
       const clash=[...obstacles,...devices.map(([sx,sz])=>({x:sx,z:sz,r:.4}))]
         .some(o=>(x-o.x)**2+(z-o.z)**2<(o.r+.46)**2);
-      const onWindow=windows.some(w=>Math.hypot(w.x-x,w.z-z)<.95||Math.hypot(w.innerX-x,w.innerZ-z)<.95);
-      const onDoor=doors.some(d=>Math.hypot(d.x-x,d.z-z)<.95);
       const open=(px,pz)=>cells[Math.floor(pz)*size+Math.floor(px)]===1||cells[Math.floor(pz)*size+Math.floor(px)]===2;
-      if(!clash&&!onWindow&&!onDoor&&open(x-.3,z-.3)&&open(x+.3,z-.3)&&open(x-.3,z+.3)&&open(x+.3,z+.3)){spot=[x,z];break;}
+      if(!clash&&open(x-.3,z-.3)&&open(x+.3,z-.3)&&open(x-.3,z+.3)&&open(x+.3,z+.3)){spot=[x,z];break;}
     }
     if(spot){
       devices.push([spot[0],spot[1],"vendor"]);
@@ -496,7 +675,23 @@ function buildMap(spec) {
   });
   const racks=placeWallRacks(spec,size,cells,windows,obstacles,stations,voids);
   stations.push(...racks);
-  return {spec,size,cells,terrain,voids,doors,doorsAt,windows,stations,boxes,traps:stations.filter(station=>station.type==="trap"),obstacles,interactables:[...doors,...windows,...stations]};
+  // Three intel caches per arena on quiet floor tiles, seeded by the arena id so
+  // every run finds them in the same place. Reaching one logs a short report.
+  const intel=[],occupied=[...stations,...obstacles,...doors];
+  let seed=7;
+  for(const ch of spec.id)seed=(seed*131+ch.charCodeAt(0))>>>0;
+  const rng=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
+  for(let tries=0;tries<600&&intel.length<3;tries++){
+    const x=1+Math.floor(rng()*(size-2)),z=1+Math.floor(rng()*(size-2));
+    if(cells[z*size+x]!==1)continue;
+    const px=x+.5,pz=z+.5;
+    if(occupied.some(o=>Math.hypot(o.x-px,o.z-pz)<1.35))continue;
+    if(intel.some(o=>Math.hypot(o.x-px,o.z-pz)<5.5))continue;
+    if(Math.hypot(spec.start[0]-px,spec.start[1]-pz)<2.4)continue;
+    if(!(cells[(z-1)*size+x]===1||cells[(z+1)*size+x]===1||cells[z*size+x-1]===1||cells[z*size+x+1]===1))continue;
+    intel.push({x:px,z:pz,index:intel.length});
+  }
+  return {spec,size,cells,terrain,voids,doors,doorsAt,windows,stations,boxes,traps:stations.filter(station=>station.type==="trap"),obstacles,intel,interactables:[...doors,...windows,...stations]};
 }
 
 function placeWallRacks(spec,size,cells,windows,obstacles,stations,voids) {
@@ -518,7 +713,6 @@ function placeWallRacks(spec,size,cells,windows,obstacles,stations,voids) {
         if(windows.some(w=>w.cellX===x&&w.cellZ===z&&w.wallX===x+dx&&w.wallZ===z+dz))continue;
         const rack={x:x+.5+dx*.425,z:z+.5+dz*.425,type:"wall",angle:Math.atan2(-dx,-dz),sector};
         const approach={x:x+.5-dx*.25,z:z+.5-dz*.25};
-        if(windows.some(w=>Math.hypot(w.innerX-rack.x,w.innerZ-rack.z)<.8))continue;
         if(obstacles.some(o=>gap(o,approach)<o.r+.34)||stations.some(station=>gap(station,rack)<1.12))continue;
         candidates.push(rack);
       }

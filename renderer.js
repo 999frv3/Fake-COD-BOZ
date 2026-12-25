@@ -10,6 +10,7 @@ const ORANGE = [1,.49,.20];
 const BLUE = [.26,.83,.88];
 const BLACK = [.045,.038,.038];
 const mul = (c,k) => [c[0]*k,c[1]*k,c[2]*k];
+const mix = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 
 const SURFACE = {metal:0,concrete:1,floor:2,light:3,paint:4,wood:5,tile:6,fabric:7,effect:8,water:9,sky:10};
 const UV_SCALE = [1.1,.51,.39,1,.69,1.25,.63,6.2,0,1,1];
@@ -375,9 +376,10 @@ const COATS=Object.fromEntries(Object.entries(ENEMY_STATS).map(([kind,def])=>[ki
 const TROUSERS=[.24,.26,.23];
 
 function drawZombie(g,e,time,detail){
-  const brute=e.kind==="brute", hunter=e.kind==="hunter";
-  const height=brute?1.24:hunter?.75:e.kind==="runner"?.94:1;
-  const width=brute?1.19:hunter?.92:1;
+  const def=ENEMY_STATS[e.kind]||ENEMY_STATS.walker;
+  const brute=e.kind==="brute"||e.kind==="warden", hunter=e.kind==="hunter"||e.kind==="crawler";
+  const height=def.height??1;
+  const width=def.width??(brute?1.19:hunter&&e.kind==="hunter"?.92:1);
   const sides=detail>=2?8:6;
   const pace=e.motion??0;
   const cycle=(e.gait||0)+e.phase;
@@ -413,7 +415,26 @@ function drawZombie(g,e,time,detail){
   }
   g.form(0,hips+.022,0,.35*width,.20*height,.25,TROUSERS,SURFACE.fabric,.95);
   g.form(0,hips+.32*height,lean*.49,.46*width,.55*height,.29,coat,SURFACE.fabric,.72,lean);
-  g.box(0,hips+.29*height,.147+lean*.51,.036,.32*height,.028,mul(coat,.63),SURFACE.fabric);
+  // Clothing reads better with a belt, a collar, a hem and a shoulder line.
+  g.form(0,hips+.115*height,lean*.12,.365*width,.062,.27,[.17,.15,.12],SURFACE.fabric,.98);
+  g.box(0,hips+.115*height,.142,.062,.05,.028,[.44,.38,.24],SURFACE.metal);
+  g.form(0,hips+.585*height,lean*.6,.30*width,.075,.235,mul(coat,.74),SURFACE.fabric,.92,lean*.6);
+  g.form(0,hips+.055*height,0,.355*width,.05,.262,mul(coat,.8),SURFACE.fabric,.97);
+  if(detail>0){
+    for(const side of [-1,1]){
+      // Lapel edges and a shoulder seam on each side of the chest.
+      g.box(side*.135*width,hips+.42*height,.152+lean*.5,.026,.26*height,.022,mul(coat,.68),SURFACE.fabric);
+      g.box(side*.185*width,hips+.545*height,.06+lean*.62,.115,.024,.235,mul(coat,.86),SURFACE.fabric);
+      // Torn underarm and a dark wound patch on the ribs.
+      g.box(side*.228*width,hips+.30*height,.05,.018,.16*height,.16,mix(coat,[.24,.11,.09],.55),SURFACE.fabric);
+    }
+    const wound=tileNoise(e.phase*97|0,e.kind.length);
+    if(wound>.55){
+      const wy=hips+(.24+wound*.24)*height,wz=.145+lean*.5;
+      g.box(0,wy,wz,.10+wound*.07,.055,.018,[.30,.12,.10],SURFACE.concrete);
+      g.box(0,wy,wz+.008,.05,.024,.012,[.42,.17,.13],SURFACE.light);
+    }
+  }
   if(brute)g.form(0,hips+.39*height,.17+lean,.35,.17,.08,STEEL,SURFACE.paint,.82);
   if(e.kind==="soldier"){
     g.form(0,hips+.37*height,lean*.49+.18,.44*width,.42*height,.07,STEEL,SURFACE.metal,.9);
@@ -427,6 +448,27 @@ function drawZombie(g,e,time,detail){
     g.box(0,hips+.42*height,.235+lean*.5,.19,.18,.035,mul([.72,.18,.24],.8+swell*.5),SURFACE.light);
     for(let i=0;i<3;i++)g.box((i-1)*.056,hips+.42*height,.253+lean*.5,.036,.13,.012,[.16,.06,.08],SURFACE.concrete);
   }
+  if(e.kind==="bloater"){
+    // A bloater is all swollen belly: slow green pulses under stretched cloth.
+    const swell=.5+.5*Math.sin(time*3.4+e.phase);
+    g.form(0,hips+.20*height,.06+lean*.4,.56*width,.50*height,.46,mul(coat,.86+.12*swell),SURFACE.fabric,.62);
+    g.form(0,hips+.22*height,.25+lean*.4,.34*width,.30*height,.16,mul([.62,.76,.32],.8+swell*.35),SURFACE.light,.7);
+    for(let i=0;i<3;i++)g.box((i-1)*.1*width,hips+.14*height,.31+lean*.4,.035,.16,.012,[.36,.2,.14],SURFACE.concrete);
+  }
+  if(e.kind==="mute"){
+    // A mute wears a hanging grey veil and a ring of dead signal lamps where a crown would be.
+    g.form(0,hips+.30*height,lean*.49,.50*width,.56*height,.31,[.15,.13,.18],SURFACE.fabric,.66,lean);
+    g.form(0,hips+.13*height,lean*.1,.42*width,.30*height,.29,mul([.15,.13,.18],.82),SURFACE.fabric,.8);
+    for(let i=0;i<4;i++)g.box((i-1.5)*.062*width,hips+.30*height,.175+lean*.5,.03,.30*height,.02,mul([.15,.13,.18],1.5),SURFACE.fabric);
+  }
+  if(e.kind==="matriarch"){
+    // Pale gown, a ribbed bodice and a wide high collar of bone.
+    g.form(0,hips-.05*height,0,.62*width,.42*height,.44,mul(coat,1.12),SURFACE.fabric,.74);
+    g.form(0,hips+.30*height,lean*.49,.42*width,.56*height,.26,mul(coat,1.25),SURFACE.fabric,.7,lean);
+    g.form(0,hips+.42*height,.15+lean*.5,.26,.30,.07,[.86,.82,.76],SURFACE.concrete,.8);
+    for(let i=0;i<4;i++)g.box((i-1.5)*.055,hips+.42*height,.195+lean*.5,.024,.26,.016,mul([.86,.82,.76],.8),SURFACE.concrete);
+    for(const side of [-1,1])g.form(side*.20*width,hips+.63*height,lean*.6-.02,.09,.24,.16,[.82,.78,.72],SURFACE.concrete,.8);
+  }
 
   const headY=hips+.83*height,headZ=.067+lean+stride*.036;
   g.form(0,headY-.179*height,headZ-.025,.128,.16*height,.153,mul(skin,.75),SURFACE.concrete,1);
@@ -435,10 +477,77 @@ function drawZombie(g,e,time,detail){
   g.form(0,headY+.103*height,headZ-.013,.227*width,.066*height,.217,[.26,.29,.24],SURFACE.fabric,.98);
   for(const x of [-.057,.057]){
     g.box(x*width,headY+.019*height,headZ+.109,.051,.031,.025,BLACK);
-    g.box(x*width,headY+.021*height,headZ+.125,.025,.012,.01,brute?BLUE:hunter?[.92,.31,.20]:[.92,.63,.32],SURFACE.light);
+    const eye=brute?BLUE:e.kind==="matriarch"?[.84,.72,.99]:e.kind==="mute"?[.90,.93,.88]:hunter?[.92,.31,.20]:[.92,.63,.32];
+    g.box(x*width,headY+.021*height,headZ+.125,.025,.012,.01,eye,SURFACE.light);
+  }
+  if(e.kind==="mute"){
+    // Halo of broken lamps floating round the head.
+    for(let i=0;i<5;i++){
+      const angle=i*TAU/5+time*.9+e.phase;
+      g.box(Math.cos(angle)*.215,headY+.16*height+Math.sin(time*2.3+i)*.022,headZ+Math.sin(angle)*.205,.05,.07,.05,[.33,.3,.4],SURFACE.metal);
+      g.box(Math.cos(angle)*.215,headY+.20*height+Math.sin(time*2.3+i)*.022,headZ+Math.sin(angle)*.205,.02,.02,.02,[.78,.7,.95],SURFACE.light);
+    }
+  }
+  if(e.kind==="matriarch"){
+    // Bone crown: five spikes fanning up and out.
+    for(let i=0;i<5;i++){
+      const t=(i-2)/2,leanX=t*.09;
+      g.form(leanX,headY+(.155+Math.abs(t)*.025)*height,headZ-.01+Math.abs(t)*.02,.045,.15-.05*Math.abs(t),.045,[.88,.84,.78],SURFACE.concrete,.86);
+    }
   }
   g.box(0,headY-.015*height,headZ+.119,.048,.046,.043,mul(skin,1.05),SURFACE.concrete);
   g.box(0,headY-.088*height,headZ+.119,.077,.017,.018,BLACK);
+  if(detail>0){
+    // Jaw, cheekbones and ears give the head a skull rather than a box.
+    g.form(0,headY-.116*height,headZ+.083,.155*width,.062,.155,mul(skin,.79),SURFACE.concrete,.86);
+    for(const side of [-1,1]){
+      g.form(side*.108*width,headY-.022*height,headZ+.052,.032,.085,.058,mul(skin,.88),SURFACE.concrete,.9);
+      g.form(side*.122*width,headY-.004*height,headZ-.006,.018,.062,.038,mul(skin,.72),SURFACE.concrete,.95);
+      g.box(side*.062*width,headY+.043*height,headZ+.104,.062,.018,.022,mul(skin,.66),SURFACE.concrete);
+    }
+    // Sunken brow ridge and a hanging jaw for the open-mouthed kinds.
+    if(!brute)g.box(0,headY+.066*height,headZ+.098,.215*width,.022,.03,mul(skin,.63),SURFACE.concrete);
+  }
+}
+
+// A killed zombie leaves a body lying where it fell, rather than vanishing.
+// Kept deliberately cheap: a slab torso, limbs and a blood pool.
+function drawCorpse(g,c,time,detail){
+  const def=ENEMY_STATS[c.kind]||ENEMY_STATS.walker;
+  const brute=c.kind==="brute"||c.kind==="warden",hunter=c.kind==="hunter"||c.kind==="crawler";
+  const height=def.height??1;
+  const width=def.width??(brute?1.19:hunter&&c.kind==="hunter"?.92:1);
+  const sides=detail>=2?7:5;
+  const coat=COATS[c.kind]||COATS.walker;
+  const skin=[.55,.48,.37],trouser=TROUSERS;
+  const age=time-c.death;
+  // Sink very slightly as the body settles.
+  const sink=Math.min(.03,age*.004);
+  g.transform(c.x,0,c.z,c.yaw);
+  // Blood pool, spread along the facing axis.
+  const pool=c.pool||.4;
+  g.face([-.34*pool,.008,-.5*pool],[.30*pool,.008,-.42*pool],[.40*pool,.008,.62*pool],[-.26*pool,.008,.50*pool],[.26,.07,.06],SURFACE.water);
+  g.face([.05*pool,.009,.02],[.44*pool,.009,.24],[.20*pool,.009,.66],[-.02*pool,.009,.30],[.20,.05,.05],SURFACE.water);
+  // Torso and hips, lying flat.
+  g.form(0,.115-sink,-.03,.37*width,.20,.32,trouser,SURFACE.fabric,.95);
+  g.form(0,.125-sink,.20,.45*width,.22,.48,coat,SURFACE.fabric,.80);
+  g.box(0,.125-sink,.005,.36*width,.045,.26,[.17,.15,.12],SURFACE.fabric);
+  // Head turned to one side.
+  g.form(.05*width,.13-sink,.50,.215*width,.20,.23,skin,SURFACE.concrete,.83);
+  g.form(.05*width,.20-sink,.47,.225*width,.075,.20,[.24,.22,.18],SURFACE.fabric,.95);
+  if(detail>0){
+    // Slack arms and legs, splayed as they fell.
+    for(const side of [-1,1]){
+      g.limb([side*.17*width,.12-sink,.30],[side*.38*width,.07-sink,.16],.075,.62,coat,SURFACE.fabric,sides);
+      g.limb([side*.42*width,.06-sink,.16],[side*.46*width,.05-sink,-.04],.055,.7,skin,SURFACE.concrete,sides);
+      g.limb([side*.09*width,.10-sink,-.14],[side*.17*width,.075-sink,-.62*height],.085,.7,trouser,SURFACE.fabric,sides);
+      g.limb([side*.17*width,.075-sink,-.60*height],[side*.21*width,.055-sink,-.96*height],.062,.75,mul(trouser,.88),SURFACE.fabric,sides);
+      g.box(side*.21*width,.06-sink,-1.0*height,.12,.09,.20,[.16,.15,.13],SURFACE.fabric);
+    }
+    // Head wound and a torn shoulder.
+    g.box(.06*width,.145-sink,.55,.09,.05,.06,[.28,.10,.08],SURFACE.concrete);
+    g.box(-.16*width,.19-sink,.24,.10,.09,.13,mix(coat,[.22,.10,.08],.5),SURFACE.fabric);
+  }
 }
 
 function modelOptic(g,kind,y,z,aimed){
@@ -817,7 +926,14 @@ const FLOOR_FINISH={
   shallows:[SURFACE.water,[.16,.29,.20]]
 };
 
-function addFloor(g,x,z,kind,spec,seed){
+// Deterministic per-tile jitter so wear never changes between frames.
+function tileNoise(seed,salt){
+  let n=(seed*2654435761+salt*40503)>>>0;
+  n^=n>>>15;n=Math.imul(n,2246822519)>>>0;
+  n^=n>>>13;return (n>>>0)/4294967296;
+}
+
+function addFloor(g,x,z,kind,spec,seed,detail=0){
   if(kind==="grate"){
     const steel=[.41,.47,.49];
     for(let i=0;i<6;i++){
@@ -827,6 +943,16 @@ function addFloor(g,x,z,kind,spec,seed){
     for(const dz of [.04,.51,.96]){
       g.box(x+.5,-.035,z+dz,1,.069,.059,mul(steel,.8),SURFACE.metal);
     }
+    // Cross-braces and bolt heads read as a fabricated walkway up close.
+    if(detail>0){
+      for(let i=0;i<3;i++){
+        const px=x+.17+i*.33;
+        g.face([px,0,z],[px+.016,0,z],[px+.016,0,z+1],[px,0,z+1],mul(steel,.72),SURFACE.metal);
+      }
+      for(const bx of [.06,.94])for(const bz of [.06,.94]){
+        g.pipe(x+bx,.008,z+bz,.017,.012,mul(steel,1.2),1,SURFACE.metal,6,true);
+      }
+    }
     g.face([x,-.80,z],[x+1,-.80,z],[x+1,-.80,z+1],[x,-.80,z+1],[.13,.27,.25],SURFACE.water);
     return;
   }
@@ -835,14 +961,72 @@ function addFloor(g,x,z,kind,spec,seed){
       const px=x+col*.5,pz=z+row*.5;
       const hue=(row+col)%2?[.18,.26,.24]:[.72,.76,.69];
       g.face([px,0,pz],[px+.5,0,pz],[px+.5,0,pz+.5],[px,0,pz+.5],hue,SURFACE.tile);
+      if(detail>0&&tileNoise(seed,row*2+col)>.74){
+        // Scuffed or chipped square.
+        const wear=tileNoise(seed,row*3+col+7)*.5+.2;
+        g.face([px+.06,0,pz+.06],[px+.06+wear*.34,0,pz+.11],[px+.12+wear*.3,0,pz+.06+wear*.36],[px+.09,0,pz+.29],[.20,.22,.20],SURFACE.tile);
+      }
     }
     return;
   }
   const [surface,color]=FLOOR_FINISH[kind]||[SURFACE.floor,spec.floor];
   const y=kind==="shallows"?.035:0;
-  g.face([x,y,z],[x+1,y,z],[x+1,y,z+1],[x,y,z+1],mul(color,.91+seed*.014),surface);
+  const base=mul(color,.91+seed*.014);
+  g.face([x,y,z],[x+1,y,z],[x+1,y,z+1],[x,y,z+1],base,surface);
   if(kind==="boardwalk"){
     for(const dz of [.23,.49,.75])g.box(x+.5,.002,z+dz,.995,.008,.023,[.17,.13,.08],SURFACE.wood);
+    if(detail>0){
+      // Board end-joints and nail heads.
+      for(const dz of [.36,.62])g.box(x+.5,.005,z+dz,.044,.006,.9,[.11,.085,.05],SURFACE.wood);
+      for(const dz of [.12,.48,.84]){
+        g.pipe(x+.12,.004,z+dz,.011,.008,[.30,.29,.26],1,SURFACE.metal,5,true);
+        g.pipe(x+.88,.004,z+dz,.011,.008,[.30,.29,.26],1,SURFACE.metal,5,true);
+      }
+    }
+    return;
+  }
+  if(detail>0){
+    // Slab seams: a real floor is laid in panels, not one poured sheet.
+    const seam=mul(base,.66),groove=.012;
+    g.box(x+.5,y+.0015,z+groove,1,.003,groove*.9,seam,SURFACE.concrete);
+    g.box(x+groove,y+.0015,z+.5,groove*.9,.003,1,seam,SURFACE.concrete);
+    const panels=detail>1?2:1;
+    if(panels>1){
+      g.box(x+.5,y+.0015,z+.5,1,.0025,groove*.7,mul(base,.78),SURFACE.concrete);
+      g.box(x+.5,y+.0015,z+.5,groove*.7,.0025,1,mul(base,.78),SURFACE.concrete);
+    }
+    // Grime and pitting in a stable spot per tile.
+    for(let i=0;i<(detail>1?3:2);i++){
+      const n1=tileNoise(seed,i*5+1),n2=tileNoise(seed,i*5+2),n3=tileNoise(seed,i*5+3);
+      if(n1<.42)continue;
+      const w=.09+n2*.24,h=.06+n3*.2;
+      const px=x+.08+n2*.74,pz=z+.08+n3*.74;
+      g.face([px,y+.0022,pz],[px+w,y+.0022,pz],[px+w,y+.0022,pz+h],[px,y+.0022,pz+h],mul(base,.72+n1*.1),SURFACE.floor);
+    }
+  }
+  if(detail>1){
+    // Small debris: bolts, glass, spent casing brass.
+    const n=tileNoise(seed,41);
+    if(n>.62){
+      const px=x+.14+n*.6,pz=z+.2+tileNoise(seed,42)*.55;
+      const metal=n>.86?[.62,.52,.29]:[.40,.41,.40];
+      g.box(px,y+.004,pz,.055,.008,.031,metal,SURFACE.metal);
+      g.box(px+.07,y+.003,pz+.05,.031,.006,.019,mul(metal,.8),SURFACE.metal);
+    }
+  }
+  if(detail>2){
+    // Ultra adds a bevelled edge to every slab and a scatter of fine rubble.
+    // Cheap geometry, but it stops the floor reading as a single flat sheet.
+    const bev=mul(base,1.13);
+    const e=.014;
+    g.face([x,y,z],[x+1,y,z],[x+1,y+e,z],[x,y+e,z],bev,surface);
+    g.face([x,y+e,z+1],[x+1,y+e,z+1],[x+1,y,z+1],[x,y,z+1],mul(bev,.86),surface);
+    for(let i=0;i<3;i++){
+      const n1=tileNoise(seed,i+61),n2=tileNoise(seed,i+71);
+      if(n1<.5)continue;
+      const px=x+.06+n2*.84,pz=z+.06+tileNoise(seed,i+81)*.84;
+      g.box(px,y+.006,pz,.022+n1*.03,.007,.017+n1*.024,mul(base,1.25),surface);
+    }
   }
 }
 
@@ -1227,6 +1411,8 @@ class Renderer {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.uniform1i(this.uniform.atlas,0);
+    this.atlasFilter=gl.getExtension("EXT_texture_filter_anisotropic")||gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
+    this.atlasMip=false;
     this.atlasUploaded=false;
     gl.enable(gl.DEPTH_TEST);
     this.staticBuffer=gl.createBuffer();
@@ -1457,7 +1643,7 @@ class Renderer {
       const seed=(x*71+z*29)%19;
       const terrain=terrainAt(map,x,z);
       const outdoor=Boolean(TERRAIN[terrain].outdoor);
-      addFloor(g,x,z,terrain,spec,seed);
+      addFloor(g,x,z,terrain,spec,seed,detail);
       if(!outdoor)g.face([x,tall,z],[x,tall,z+1],[x+1,tall,z+1],[x+1,tall,z],mul(spec.stone,.57),SURFACE.concrete);
 
       const wall=(ax,az,bx,bz,nx,nz,shade)=>{
@@ -1484,14 +1670,50 @@ class Renderer {
           }
           return;
         }
+        const upper=detail>0?mul(stone,.90+tileNoise(seed,1)*.16):stone;
         if(opening){
+          const lintel=mul(stone,.86);
           plane(0,1,0,.53,mul(stone,.83),finish);
-          plane(0,1,1.96,tall,stone,finish);
-          plane(0,.105,.53,1.96,stone,finish);
-          plane(.895,1,.53,1.96,stone,finish);
+          plane(0,1,1.96,tall,upper,finish);
+          plane(0,.105,.53,1.96,lintel,finish);
+          plane(.895,1,.53,1.96,lintel,finish);
         }else{
           plane(0,1,0,1.04,mul(stone,tileWall?.91:.69),tileWall?finish:SURFACE.paint);
-          plane(0,1,1.04,tall,stone,finish);
+          plane(0,1,1.04,tall,upper,finish);
+        }
+        // Surface improvement: skirting, panel courses, weathering and damage.
+        // All of it is carried on the same wall plane, so no new collision.
+        if(detail>0){
+          const skirt=detail>1?.14:.10;
+          if(!opening){
+            plane(0,1,0,skirt,mul(stone,.58),finish);
+            g.box(mx,.145,mz,Math.max(.03,Math.abs(dx)),.026,Math.max(.03,Math.abs(dz)),mul(spec.stripe,.72),SURFACE.paint);
+          }
+          // Horizontal construction courses in the upper wall.
+          const courses=detail>1?3:2;
+          for(let i=1;i<=courses;i++){
+            const level=1.04+(tall-1.04)*i/(courses+1);
+            plane(0,1,level,level+.018,mul(upper,.84),finish);
+          }
+          // Damp streaks: vertical darkening from the floor upward.
+          for(let i=0;i<2;i++){
+            const n=tileNoise(seed,i+11);
+            if(n<.45)continue;
+            const a=.14+n*.4,w=.045+n*.075;
+            plane(a,Math.min(.995,a+w),0,.42+n*.62,mul(upper,.79),finish);
+          }
+          if(detail>1){
+            // Exposed panel edge and a chipped corner.
+            const n=tileNoise(seed,23);
+            if(n>.55&&!opening){
+              const a=.18+(n-.55)*1.2;
+              plane(a,Math.min(.98,a+.035),1.04,1.04+ (tall-1.04)*.52,mul(upper,.68),finish);
+            }
+            if(tileNoise(seed,29)>.72&&!opening){
+              const cx=.10+tileNoise(seed,31)*.62,cy=.30+tileNoise(seed,37)*.52;
+              plane(cx,Math.min(.96,cx+.12),cy,cy+.09,mul(spec.floor,.9),SURFACE.concrete);
+            }
+          }
         }
         g.box(mx,.13,mz,Math.max(.045,Math.abs(dx)),.18,Math.max(.045,Math.abs(dz)),mul(spec.stone,.62),SURFACE.concrete);
         if(!opening)g.box(mx,1.04,mz,Math.max(.032,Math.abs(dx)),.067,Math.max(.032,Math.abs(dz)),mul(spec.stripe,.93),SURFACE.paint);
@@ -1636,18 +1858,6 @@ class Renderer {
         for(let i=0;i<5;i++)g.box((i-2)*.18,.1,.08,.048,.021,.71,mul(STEEL,1.25),SURFACE.metal);
         for(const x of [-.45,.45])g.box(x,.111,.08,.038,.016,.82,OCHRE,SURFACE.paint);
       }
-      if(type==="vendor"){
-        // Bench-side resupply locker: spare armour plates and tactical canisters.
-        const cabinet=[.30,.34,.31], tray=[.52,.57,.58], brass=[.68,.47,.18], lamp=OCHRE;
-        g.form(0,.76,0,.62,1.48,.40,cabinet,SURFACE.paint,.95);
-        g.form(0,1.45,0,.66,.10,.43,brass,SURFACE.metal,.92);
-        g.box(0,1.16,.205,.36,.34,.022,COAL,SURFACE.metal);
-        g.box(0,1.20,.218,.30,.19,.012,[.12,.18,.16],SURFACE.paint);
-        for(let i=0;i<3;i++)g.box(-.14+i*.14,.55,.205,.085,.22,.024,tray,SURFACE.metal);
-        for(const x of [-.20,.20])g.box(x,.83,.208,.045,.045,.022,lamp,SURFACE.light);
-        g.box(0,1.31,.212,.22,.022,.018,brass,SURFACE.metal);
-        g.pipe(-.20,1.30,-.22,.022,.36,STEEL,1,SURFACE.metal,6,true);
-      }
       if(type==="power"||type==="perk"||type==="upgrade"){
         const color=type==="perk"?PERKS[id].color:type==="power"?RUST:[.22,.48,.52];
         g.form(0,.65,0,.60,1.3,.53,STEEL,SURFACE.paint,.87);
@@ -1712,8 +1922,80 @@ class Renderer {
       if(type==="box")g.form(0,.046,0,1.06,.092,.77,STEEL,SURFACE.metal,1);
     }
     this.staticCount=this.upload(this.staticBuffer,g,this.gl.STATIC_DRAW);
+    this.uploadChunks(g);
     this.glassCount=this.upload(this.glassBuffer,glass,this.gl.STATIC_DRAW);
+    // Bigger arenas get a wider view, but never more geometry than the fog hides.
+    this.drawDistance=clamp(map.size*1.55,26,52);
     this.buildEffects(map,tall);
+  }
+  // Split the finished world mesh into spatial chunks so the camera only
+  // submits what it can see. Large maps then cost roughly the same per frame
+  // as small ones: a 35-tile arena still draws a handful of 9-unit chunks.
+  uploadChunks(g,chunkSize=9){
+    const gl=this.gl,values=g.values,total=g.count,stride=VERTEX_SIZE,tri=stride*3;
+    this.releaseChunks();
+    if(!total||!gl)return;
+    const buckets=new Map();
+    for(let i=0;i+tri<=total;i+=tri){
+      const mx=(values[i]+values[i+stride]+values[i+stride*2])/3;
+      const mz=(values[i+2]+values[i+stride+2]+values[i+stride*2+2])/3;
+      const key=Math.floor(mx/chunkSize)*4096+Math.floor(mz/chunkSize);
+      let bucket=buckets.get(key);
+      if(!bucket){bucket={length:0,minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity,y:0};buckets.set(key,bucket);}
+      bucket.length+=tri;
+      if(mx<bucket.minX)bucket.minX=mx;
+      if(mx>bucket.maxX)bucket.maxX=mx;
+      if(mz<bucket.minZ)bucket.minZ=mz;
+      if(mz>bucket.maxZ)bucket.maxZ=mz;
+    }
+    const offsets=new Map();
+    for(const [key,bucket] of buckets)offsets.set(key,new Float32Array(bucket.length));
+    const fills=new Map();
+    for(let i=0;i+tri<=total;i+=tri){
+      const mx=(values[i]+values[i+stride]+values[i+stride*2])/3;
+      const mz=(values[i+2]+values[i+stride+2]+values[i+stride*2+2])/3;
+      const key=Math.floor(mx/chunkSize)*4096+Math.floor(mz/chunkSize);
+      const data=offsets.get(key);
+      let at=fills.get(key)||0;
+      data.set(values.subarray(i,i+tri),at);
+      fills.set(key,at+tri);
+    }
+    this.chunks=[];
+    for(const [key,data] of offsets){
+      const bucket=buckets.get(key);
+      const buffer=gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+      this.chunks.push({
+        buffer,count:data.length/stride,
+        x:(bucket.minX+bucket.maxX)*.5,z:(bucket.minZ+bucket.maxZ)*.5,
+        radius:Math.hypot(bucket.maxX-bucket.minX,bucket.maxZ-bucket.minZ)*.5
+      });
+    }
+    this.chunkSize=chunkSize;
+  }
+  releaseChunks(){
+    if(!this.chunks)return;
+    for(const chunk of this.chunks)this.gl.deleteBuffer(chunk.buffer);
+    this.chunks=null;
+  }
+  drawChunks(player,fov,aspect){
+    const chunks=this.chunks;
+    if(!chunks){this.draw(this.staticBuffer,this.staticCount);return;}
+    const fx=Math.sin(player.yaw),fz=Math.cos(player.yaw);
+    // A little wider than the real frustum so walls never pop in at the edge.
+    const half=Math.tan(fov*.5)*Math.max(1,aspect)*1.22;
+    // Distance cap sits inside the fog, so culled chunks are already invisible.
+    const limit=this.drawDistance||42;
+    for(const chunk of chunks){
+      const dx=chunk.x-player.x,dz=chunk.z-player.z;
+      if(dx*dx+dz*dz>(limit+chunk.radius)**2)continue;
+      const forward=dx*fx+dz*fz;
+      if(forward<-chunk.radius)continue;
+      const side=dx*fz-dz*fx;
+      if(Math.abs(side)>Math.max(0,forward)*half+chunk.radius)continue;
+      this.draw(chunk.buffer,chunk.count);
+    }
   }
   buildEffects(map,tall){
     const geometry=new Geometry(),gl=this.gl;
@@ -1753,7 +2035,7 @@ class Renderer {
     if(options.shadows!=="off"){
       for(const enemy of state.enemies){
         if(gap(enemy,state.player)>16)continue;
-        const radius=enemy.kind==="brute"?.37:.25;
+        const radius=enemy.boss?.46:enemy.kind==="brute"?.37:.25;
         if(options.shadows==="projected"){
           let nearest=Infinity,lx=enemy.x,lz=enemy.z;
           for(const [x,z] of state.map.spec.lamps){
@@ -1921,12 +2203,14 @@ class Renderer {
         g.box(fx.x,.12,fx.z,.16,.16,.16,[.93,.9,.68],SURFACE.light);
       }else{
         const spread=Math.min(1,age/1.2),fade=Math.min(1,life/1.4);
+        const snare=fx.id==="snare";
         const count=this.detail>1?11:this.detail>0?7:4;
         for(let i=0;i<count;i++){
           const angle=i*TAU/count+age*.2;
-          const radius=spread*(.5+i%3*.3);
-          g.transform(fx.x+Math.cos(angle)*radius,.2+Math.sin(state.time*1.3+i)*fade,.1+Math.sin(angle)*radius);
-          g.box(0,0,0,.46,.2,.46,[.55,.6,.6],SURFACE.light);
+          const radius=spread*(.5+i%3*.3)*(snare?1.25:1);
+          const lift=snare?.09:.2;
+          g.transform(fx.x+Math.cos(angle)*radius,lift+Math.sin(state.time*1.3+i)*fade,snare?fx.z+Math.sin(angle)*radius:.1+Math.sin(angle)*radius);
+          g.box(0,0,0,snare?.36:.46,snare?.14:.2,snare?.36:.46,snare?[.50,.34,.76]:[.55,.6,.6],SURFACE.light);
         }
       }
     }
@@ -1937,6 +2221,10 @@ class Renderer {
     const radius=1.6;
     const horizontalMargin=radius*Math.hypot(1,horizontal);
     const verticalMargin=radius*Math.hypot(1,vertical);
+    for(const body of state.corpses||[]){
+      if(!inView(body.x,body.z))continue;
+      drawCorpse(g,body,state.time,this.detail);
+    }
     for(const enemy of state.enemies){
       const dx=enemy.x-player.x,dz=enemy.z-player.z,dy=1.05-eye;
       if(dx*dx+dz*dz>32*32)continue;
@@ -1954,6 +2242,27 @@ class Renderer {
       const c=DROP_COLORS[item.kind]||BLUE;
       g.form(0,0,0,.22,.21,.18,mul(c,.66),SURFACE.paint,.86);
       g.box(0,0,0,.262,.039,.238,c,SURFACE.light);
+    }
+    // Player-built barricades: two posts, cross planks and a warning lamp.
+    for(const build of state.builds||[]){
+      if(build.hp<=0||!inView(build.x,build.z))continue;
+      const tough=clamp(build.hp/build.max,0,1);
+      const wood=[.62,.45,.26],plank=mul(wood,.72+tough*.26);
+      g.transform(build.x,0,build.z,build.yaw||0);
+      for(const side of [-1,1])g.box(side*.62,.62,0,.115,1.24,.115,mul(wood,.62+tough*.2),SURFACE.wood);
+      for(const y of [.28,.60,.92])g.box(0,y,0,1.36,.19,.07,plank,SURFACE.wood);
+      g.form(0,.60,.075,.075,1.16,.05,mul(plank,.86),SURFACE.wood,.9);
+      g.form(0,.60,-.075,.075,1.16,.05,mul(plank,.8),SURFACE.wood,.9);
+      for(const side of [-1,1])g.box(side*.62,1.275,0,.19,.055,.15,[1,.52,.24],SURFACE.light);
+    }
+    // Unlogged intel caches: a small sealed case with a tall beacon so they can be spotted.
+    for(const spot of map.intel||[]){
+      if(spot.taken||!inView(spot.x,spot.z))continue;
+      const pulse=.72+.28*Math.sin(state.time*3.1+spot.index*2.1);
+      g.transform(spot.x,0,spot.z,state.time*.6+spot.index);
+      g.form(0,.11,0,.34,.22,.26,[.2,.32,.34],SURFACE.metal,.85);
+      g.box(0,.232,0,.36,.045,.28,mul([.55,.9,.86],.75+pulse*.35),SURFACE.light);
+      g.box(0,.52,0,.035,.48*pulse+.2,.035,[.6,.95,.9],SURFACE.light);
     }
     for(const item of state.throws||[]){
       const def=THROWABLES[item.id];
@@ -2044,7 +2353,9 @@ class Renderer {
       }
       g.form(.072,-.111,-.127,.155,.145,.234,OPERATOR.coat,SURFACE.fabric,1.13);
       g.form(.016,-.038,-.066,.134,.133,.178,OPERATOR.glove,SURFACE.fabric,.94);
-      const color=gun.level?mul(def.color,1+gun.level*.12):def.color;
+      const camo=state.camos&&CAMOS[state.camos[gun.id]];
+      const baseColor=gun.level?mul(def.color,1+gun.level*.12):def.color;
+      const color=camo?camo.mult.map((m,i)=>Math.min(1,baseColor[i]*m)):baseColor;
       bladeMesh(g,0,gun.id==="breach"?.438:.343,color);
       return g;
     }
@@ -2057,7 +2368,9 @@ class Renderer {
       aimed?-opticY:-.223-bounce-dip-sliding*.085-run*.065,.50-kick*.49,
       aimed?0:-.143+run*.29-sliding*.12,aimed?0:run*.21+sliding*.17,
       aimed?0:swing*.95-sliding*.20);
-    const color=gun.level?def.color.map((v,i)=>Math.min(1,v+(i===0?.19:.07))):def.color;
+    const camo=state.camos&&CAMOS[state.camos[gun.id]];
+    const baseColor=gun.level?def.color.map((v,i)=>Math.min(1,v+(i===0?.19:.07))):def.color;
+    const color=camo?camo.mult.map((m,i)=>Math.min(1,baseColor[i]*m)):baseColor;
     const slide=mul(color,.97),receiver=mul(color,.61),edge=mul(color,1.19);
     const sidearm=def.shape==="pistol";
     const forearm=Math.min(.19,l*.30);
@@ -2166,6 +2479,22 @@ class Renderer {
     if(!this.atlasUploaded&&atlasImage.complete&&atlasImage.naturalWidth){
       gl.bindTexture(gl.TEXTURE_2D,this.atlas);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlasImage);
+      // Mipmaps plus anisotropic filtering keep grazing walls and floors from
+      // shimmering or turning into speckle at distance. One-time upload cost.
+      const powerOfTwo=(atlasImage.naturalWidth&(atlasImage.naturalWidth-1))===0&&(atlasImage.naturalHeight&(atlasImage.naturalHeight-1))===0;
+      try{
+        if(!powerOfTwo)throw new Error("atlas is not power-of-two");
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        this.atlasMip=true;
+        if(this.atlasFilter){
+          const max=gl.getParameter(this.atlasFilter.MAX_TEXTURE_MAX_ANISOTROPY_EXT)||1;
+          gl.texParameterf(gl.TEXTURE_2D,this.atlasFilter.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,max));
+        }
+      }catch(error){
+        this.atlasMip=false;
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      }
       this.atlasUploaded=true;
     }
     const fog=state.map.spec.fog;
@@ -2181,7 +2510,7 @@ class Renderer {
     this.view([p.x,eye,p.z],p.yaw,p.pitch,fov,fog,flash);
     this.rayReflections(state,highRays,reconstructed,options.shadows);
     gl.uniform1f(this.uniform.lamp,this.detail>0?1:.75);
-    this.draw(this.staticBuffer,this.staticCount);
+    this.drawChunks(p,fov,this.aspect);
     const actors=this.actors(state,eye,fov);
     if(!optic&&(p.pitch<-.34||p.slideAmount>.20))this.playerLegs(actors,p);
     this.draw(this.dynamicBuffer,this.upload(this.dynamicBuffer,actors,gl.DYNAMIC_DRAW));

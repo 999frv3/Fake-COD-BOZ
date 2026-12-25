@@ -7,52 +7,53 @@ Bump the `?v=` query strings in `index.html` after editing CSS/JS so browsers re
 
 ## Conventions
 - Enemy tuning lives in `ENEMY_STATS` (data.js); the renderer derives coats from it.
-- New maps/perk kiosks must be placed with checks for doors, windows, crates, pillars,
-  traps, equipment, the spawn tile and void cells (see `addPerkKiosk` and
-  `placeWallRacks`). Overlapped props become unreachable.
+- New maps/perk kiosks must be placed with checks for doors, windows, crates and the spawn tile
+  (see `addPerkKiosk`); overlapped props become unreachable.
 - `window.game` is set on start for debugging and the smoke tests.
-- Low-end path: quality `low` skips streak hardware (drop crate/sentry) and uses
-  smaller particle caps; tactical smoke/flash visuals stay on because they carry
-  gameplay information.
-- The resupply vendor is placed beside the `upgrade` station by `buildMap`; never
-  hard-code a vendor position in a map spec.
+- Low-end path: quality `low` skips streaks/tactical props and uses smaller particle caps.
 
 ## Verified
-Headless Chromium (swiftshader) run covers: arena select, deploy, rounds with
-walker/runner/soldier/screamer spawns, shot damage + kills + streak/ultimate charge,
-armour soak, UAV, munitions drop pickup, sentry turret kills, flashbang, HUD readouts,
-all 11 arena builds, and station interaction for every station type.
+Headless Chromium (swiftshader) run covers: arena select, deploy, rounds to 12 with
+walker/runner/soldier spawns, shot damage + kills + streak/ultimate charge,
+armour soak, UAV, munitions drop pickup, sentry turret kills, flashbang, HUD readouts.
 
 ## Round 2 fixes (verified)
 - Screamer now uses an independent roll; all six kinds are reachable.
 - `combatCredits` is the single source of credit + streak + ultimate gain. Take Gum
   doubles credits only when a Double Credits pickup isn't already active.
-- `updateBoxMarker` must not hide the marker while a munitions drop is live — it
+- `updateBoxMarker` must not hide the marker while a munitions drop is live it
   owns the element (guard returns early instead of setting `hidden`).
-- Sentry, drop crate props are skipped entirely at `low` detail.
+- Sentry, drop crate, smoke and flash props are skipped entirely at `low` detail.
 
 ## Audit fixes (v1.2.1, verified)
 - Armour plates absorb the full hit; never leak damage into health.
 - `smokeAt()` is the only source of smoke concealment and is checked inside
   `updateEnemies` when refreshing `e.sees`. Smoke props alone do nothing.
 - Ultimate gain is ~6.8% per walker bounty; keep it in `combatCredits` only.
-- Flash stun is checked before barricade tearing and the point-blank attack, and
-  it `continue`s the enemy update. Do not move that check below the attack block.
-- `activateStreak` recomputes `streaks.ready` after the spend. The tier that was
-  fired is cleared; higher tiers below their cost must not stay READY.
-- Tactical restock caps flash and smoke at 3 each and returns immediately when
-  `spend()` fails, so the “Need N more credits” alert is never overwritten.
 - The bench-side vendor needs a 0.6-tile clear square. If you change the annex
-  rooms or the `upgrade` station, re-run `audit.js` — the placement search tries
-  twelve offsets and every arena must still report one vendor.
-- Station placement is validated for all arenas: open cell, reachable with doors
-  open, no overlap with obstacles/doors/window spawns, and 16 wall racks whose
-  approach is clear of windows.
-- Long Haul changes slide duration/recovery/speed; Sapper's copy matches the
-  armour/tactical/trap discount. Arc-trap labels use `benchPrice()` too.
-- Repairs call `combatCredits(15)`, so they charge the specialist meter as the
-  help text promises.
-- `updatePickupMarker` respects wall occlusion; `findDeploySpot` uses prop
-  collision. Both keep the munitions drop readable and out of scenery.
+  rooms or the `upgrade` station, re-run `node audit.js` — the placement search
+  tries twelve offsets and every arena must still report one vendor.
 - `audit.js` drives the real game headlessly and asserts each of these; run it
-  after touching combat, tacticals, streaks, stations or the HUD.
+  after touching combat, tacticals, streaks or station placement.
+
+## Large arenas and modes (v1.4.0, verified)
+- Map size comes from `spec.size` in `buildMap`; only carved tiles build
+  geometry, so an empty 33x33 grid costs nothing. Don't "optimise" by shrinking
+  the grid — spread the rooms instead.
+- The world mesh is split into 9-unit chunks in `Renderer.uploadChunks` and
+  culled in `drawChunks` by frustum + `drawDistance` (1.55 x map size, max 52).
+  Any new world geometry must be pushed through the same builder to be chunked;
+  drawing `staticBuffer` directly bypasses the culling.
+- `MODES` holds all pacing numbers (`spawn`, `credits`, `prep`, `break`,
+  `rounds`). `startRound` and the round-clear branch read them; keep Blitz and
+  Horde working by never hardcoding 50 or the wave size again.
+- Wall prices must stay sorted ascending in `WALL_STOCK`; the rack UI and the
+  mystery box read `BOX_POOL` directly.
+
+## v1.5.0 notes (verified)
+- Graphics presets Low=.60/780px, Medium=.80/1150px; both use fxaa + soft
+  sharpness. Atlas upload now generates mipmaps + anisotropy (guarded).
+- spreadArena takes `equipment`, `landmarks`, `cover` from cfg. 6 cover crates
+  + 5 lamps shared by the 4 big arenas.
+- Weapons 34 (WALL_STOCK 25, ascending cost), PERKS 8 (deadeye, grit),
+  TACTICALS 3 (snare slows enemies to .42 via slowAt(); restock per-canister cap 2).

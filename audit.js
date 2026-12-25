@@ -72,16 +72,16 @@ function check(n, ok, d = '') { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${d ? 
   const bench = await page.evaluate(() => {
     const g = window.game, p = g.player;
     const old = { points: g.points, armor: p.armor, tacticals: p.tacticals.slice(), perks: { ...p.perks } };
-    g.points = 1000; p.armor = 3; p.tacticals = [3, 2]; p.perks = {}; p.benchCool = 0;
+    g.points = 1000; p.armor = 3; p.tacticals = [2, 1, 1, 1]; p.perks = {}; p.benchCool = 0;
     refillTacticals();
-    const filled = { sum: p.tacticals[0] + p.tacticals[1], points: g.points };
-    g.points = 0; p.tacticals = [3, 1]; p.benchCool = 0; refillTacticals();
+    const filled = { sum: p.tacticals.reduce((a, b) => a + b, 0), max: Math.max(...p.tacticals), points: g.points };
+    g.points = 0; p.armor = 3; p.tacticals = [2, 1, 1, 1]; p.benchCool = 0; refillTacticals();
     const broke = { points: g.points, alert: g.alert };
     g.points = old.points; p.armor = old.armor; p.tacticals = old.tacticals; p.perks = old.perks;
     return { filled, broke };
   });
   check('vendor caps tacticals and reports a failed purchase',
-    bench.filled.sum === 6 && bench.filled.points === 500 && bench.broke.points === 0 && /Need/.test(bench.broke.alert),
+    bench.filled.sum === 8 && bench.filled.max === 2 && bench.filled.points === 500 && bench.broke.points === 0 && /Need/.test(bench.broke.alert),
     JSON.stringify(bench));
 
   // ultimate pacing

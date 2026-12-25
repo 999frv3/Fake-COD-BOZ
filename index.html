@@ -6,28 +6,73 @@
 <meta name="description" content="A lightweight first-person zombie survival game. Hold the floodline for fifty rounds.">
 <title>CAL:BAZ — Zombie Survival</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23110e0c'/%3E%3Ctext x='32' y='45' font-family='monospace' font-size='34' font-weight='bold' fill='%23e8c07a' text-anchor='middle'%3EC%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=56">
+<link rel="stylesheet" href="style.css?v=62">
 </head>
 <body data-screen="home">
 <div class="backdrop" aria-hidden="true"></div>
 <canvas id="world" tabindex="-1" aria-label="First-person game world"></canvas>
 <div id="vignette" aria-hidden="true"></div>
 <main id="home" class="home">
-  <section class="command-menu" aria-labelledby="game-title">
-    <h1 id="game-title">CAL<span>:</span>BAZ</h1>
-    <nav class="command-actions" aria-label="Game menu">
-      <button class="deploy" data-action="maps">Solo survival <span id="arena-count">11 arenas</span></button>
-      <button data-action="graphics">Graphics</button>
-      <button data-action="settings">Settings</button>
-      <button data-action="help">Field guide</button>
-    </nav>
-    <p id="record" class="record"></p>
-  </section>
-  <aside class="operator" aria-label="Equipped operator skin">
-    <p class="operator-label">Equipped operator</p>
-    <strong>Mara Voss</strong>
-    <p>Flood Rescue uniform</p>
+  <div class="lobby-shade" aria-hidden="true"></div>
+  <header class="lobby-head">
+    <p class="lobby-kicker">Survival operations <span aria-hidden="true">//</span> Sector 7</p>
+    <h1 id="game-title" class="lobby-title">CAL<span>:</span>BAZ</h1>
+    <p class="lobby-sub">Hold the floodline. Fifteen arenas, three modes, no extraction.</p>
+  </header>
+
+  <nav class="lobby-rail" id="lobby-rail" aria-label="Main menu">
+    <button class="lobby-row deploy" data-action="maps">
+      <span class="lobby-index">01</span>
+      <span class="lobby-name">Solo survival<small>Deploy into an arena</small></span>
+      <span class="lobby-meta" id="arena-count">11 arenas</span>
+    </button>
+    <button class="lobby-row" data-action="operators">
+      <span class="lobby-index">02</span>
+      <span class="lobby-name">Operators<small>Loadout and field perks</small></span>
+      <span class="lobby-meta" id="lobby-operator">Mara Voss</span>
+    </button>
+    <button class="lobby-row" data-action="records">
+      <span class="lobby-index">03</span>
+      <span class="lobby-name">Records<small>Runs, arenas and kills</small></span>
+      <span class="lobby-meta" id="lobby-record">—</span>
+    </button>
+    <button class="lobby-row" data-action="graphics">
+      <span class="lobby-index">04</span>
+      <span class="lobby-name">Graphics<small>Presets, AA and upscaling</small></span>
+      <span class="lobby-meta" id="lobby-quality">Low</span>
+    </button>
+    <button class="lobby-row" data-action="settings">
+      <span class="lobby-index">05</span>
+      <span class="lobby-name">Settings<small>Display and controls</small></span>
+      <span class="lobby-meta" id="lobby-fps">60 FPS</span>
+    </button>
+    <button class="lobby-row" data-action="help">
+      <span class="lobby-index">06</span>
+      <span class="lobby-name">Field guide<small>Controls and systems</small></span>
+      <span class="lobby-meta">?</span>
+    </button>
+    <button class="lobby-row" data-action="credits">
+      <span class="lobby-index">07</span>
+      <span class="lobby-name">Credits<small>Who built this</small></span>
+      <span class="lobby-meta">2</span>
+    </button>
+  </nav>
+
+  <aside class="lobby-card" aria-label="Selected arena">
+    <p class="lobby-card-label">Next deployment</p>
+    <img id="lobby-arena-art" alt="" width="320" height="180" decoding="async">
+    <strong id="lobby-arena-name">Keno der Taten</strong>
+    <span id="lobby-arena-terrain">4 sectors · Flood channels</span>
+    <p class="lobby-card-best" id="lobby-arena-best"></p>
+    <button class="primary lobby-deploy" data-action="maps">Choose arena</button>
   </aside>
+
+  <footer class="lobby-foot">
+    <span class="lobby-status"><i aria-hidden="true"></i> Build 1.6.0 · WebGL</span>
+    <p id="record" class="record"></p>
+    <button class="lobby-credits-link" data-action="credits">999frv3 · codex</button>
+  </footer>
+  <p class="lobby-alpha" aria-hidden="true">Alpha</p>
 </main>
 <main id="deployment" class="deployment" aria-labelledby="deployment-title" hidden>
   <header class="deployment-bar">
@@ -44,6 +89,7 @@
           <div><h2 id="arena-name"></h2><p id="arena-detail"></p></div>
           <div class="arena-facts"><span id="arena-terrain"></span><span id="arena-record"></span></div>
           <div class="arena-launch">
+            <div class="mode-picker" id="mode-picker" role="group" aria-label="Game mode"></div>
             <label class="difficulty-picker">Difficulty
               <select id="arena-difficulty"><option value="relaxed">Relaxed</option><option value="standard">Standard</option><option value="hard">Hard</option></select>
             </label>
@@ -56,6 +102,7 @@
 </main>
 <div id="hud" hidden>
   <div class="hud-wave"><span id="hud-arena" class="hud-arena"></span><span>ROUND</span><strong id="round">I</strong><small id="remaining"></small></div>
+  <div id="boss-bar" class="boss-bar" hidden><span id="boss-name"></span><div><i id="boss-fill"></i></div></div>
   <div class="hud-icons"><output id="fps" hidden>— FPS</output><button id="audio-toggle" data-action="audio" aria-label="Toggle sound">♪</button><button data-action="pause" aria-label="Pause game">Ⅱ</button></div>
   <div id="banner" class="banner"></div>
   <div id="alert" class="alert" aria-live="polite"></div>
@@ -85,9 +132,9 @@
     <div id="panel-content"></div>
   </section>
 </div>
-<script src="data.js?v=63"></script>
+<script src="data.js?v=66"></script>
 <script src="fsr1.js?v=39"></script>
-<script src="renderer.js?v=65"></script>
-<script src="game.js?v=64"></script>
+<script src="renderer.js?v=69"></script>
+<script src="game.js?v=70"></script>
 </body>
 </html>

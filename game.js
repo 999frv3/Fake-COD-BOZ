@@ -14,7 +14,7 @@ function roundLabel(value){
 }
 const number = n => n.toLocaleString();
 const stageText = {prep:"Prepare",fight:"Incoming",break:"Sector clear"};
-const defaults={quality:"low",difficulty:"standard",sensitivity:1,volume:.55,vsync:true,fpsLimit:60,adaptive:true,showFps:false,fsrPreset:"off",...EFFECT_PRESETS.low};
+const defaults={quality:"low",difficulty:"standard",mode:"survival",sensitivity:1,volume:.55,vsync:true,fpsLimit:60,adaptive:true,showFps:false,fsrPreset:"off",stingers:true,...EFFECT_PRESETS.low};
 const FPS_LIMITS=[30,45,60,90,120,144,240,0];
 const controls = {
   forward:["Move forward","KeyW"], back:["Move backward","KeyS"], left:["Strafe left","KeyA"], right:["Strafe right","KeyD"],
@@ -67,11 +67,18 @@ const savedKeys=Object.keys(storedSettings);
 for(const id of savedKeys)if(Object.hasOwn(defaults,id))settings[id]=storedSettings[id];
 if(!Object.hasOwn(DIFFICULTIES,settings.difficulty))settings.difficulty=defaults.difficulty;
 if(!Object.prototype.hasOwnProperty.call(GRAPHICS,settings.quality))settings.quality=defaults.quality;
+if(!Object.prototype.hasOwnProperty.call(MODES,settings.mode))settings.mode=defaults.mode;
+// ?quality=high pins a preset for a shared link without rewriting saved settings.
+const pinnedQuality=(()=>{try{return new URLSearchParams(location.search).get("quality");}catch{return null;}})();
+if(pinnedQuality&&Object.prototype.hasOwnProperty.call(GRAPHICS,pinnedQuality)){
+  settings.quality=pinnedQuality;
+  Object.assign(settings,EFFECT_PRESETS[pinnedQuality]);
+}
 if(!FPS_LIMITS.includes(settings.fpsLimit))settings.fpsLimit=defaults.fpsLimit;
 for(const [id,min,max] of [["volume",0,1],["sensitivity",.35,2.25]]){
   settings[id]=Number.isFinite(settings[id])?clamp(settings[id],min,max):defaults[id];
 }
-for(const id of ["vsync","adaptive","showFps","ao","reflections"])if(typeof settings[id]!=="boolean")settings[id]=defaults[id];
+for(const id of ["vsync","adaptive","showFps","ao","reflections","stingers"])if(typeof settings[id]!=="boolean")settings[id]=defaults[id];
 if(settings.aa==="taa")settings.aa="fxaa";
 const selectValues={
   lighting:["soft","balanced","cinematic"],rt:["off","low","high"],sharpness:["off","soft","strong"],
@@ -94,6 +101,40 @@ for(const {id} of MAPS){
   const stats=savedProgress[id];
   if(stats)arenaProgress[id]={round:savedCount(stats.round,50),wins:savedCount(stats.wins)};
 }
+// Persistent service record: XP and rank, per-weapon camo progress, intel found.
+const savedProfile=readLocal("last-signal-profile",{});
+const profile={xp:savedCount(savedProfile.xp),runs:savedCount(savedProfile.runs),kills:savedCount(savedProfile.kills),headshots:savedCount(savedProfile.headshots),bosses:savedCount(savedProfile.bosses),camos:{},intel:{}};
+for(const [id,stats] of Object.entries(savedProfile.camos||{})){
+  if(!Object.hasOwn(WEAPONS,id)||!stats)continue;
+  profile.camos[id]={kills:savedCount(stats.kills),heads:savedCount(stats.heads),camo:Object.hasOwn(CAMOS,stats.camo)?stats.camo:"standard"};
+}
+for(const {id} of MAPS){
+  const found=Array.isArray(savedProfile.intel?.[id])?savedProfile.intel[id].filter(n=>Number.isInteger(n)&&n>=0&&n<3):[];
+  if(found.length)profile.intel[id]=[...new Set(found)];
+}
+function saveProfile(){saveLocal("last-signal-profile",profile);}
+function rankFor(xp){
+  let index=0;
+  while(index+1<RANKS.length&&xp>=RANKS[index+1].xp)index++;
+  const floor=RANKS[index].xp,next=RANKS[index+1];
+  return {index,name:RANKS[index].name,floor,next:next?next.xp:null,progress:next?clamp((xp-floor)/(next.xp-floor),0,1):1};
+}
+function gunProgress(id){
+  if(!profile.camos[id])profile.camos[id]={kills:0,heads:0,camo:"standard"};
+  return profile.camos[id];
+}
+function camoUnlocked(id,camoId){
+  const camo=CAMOS[camoId];if(!camo)return false;
+  if(!camo.kills&&!camo.heads)return true;
+  const stats=gunProgress(id);
+  return (!camo.kills||stats.kills>=camo.kills)&&(!camo.heads||stats.heads>=camo.heads);
+}
+function camoMap(){
+  const map={};
+  for(const [id,stats] of Object.entries(profile.camos))if(stats.camo!=="standard"&&Object.hasOwn(WEAPONS,id)&&camoUnlocked(id,stats.camo))map[id]=stats.camo;
+  return map;
+}
+const intelLogIndex=(id,index)=>{let h=0;for(const ch of id)h=(h*31+ch.charCodeAt(0))>>>0;return (h+index*3)%INTEL_LOGS.length;};
 let chosen=clamp(Math.trunc(Number(readLocal("last-signal-arena",0))||0),0,MAPS.length-1);
 let renderer,game,menu=null,previousFocus,binding=null;
 let frameTime=null,simulationDebt=0,hudTime=0,renderTime=0,frameHandle=null,frameToken=0,refreshInterval=0,frameChannel=null;
@@ -185,6 +226,37 @@ function banner(text,seconds=2.3){
   game.banner=text;
   game.bannerUntil=game.time+seconds;
 }
+// Round-start dispatch callout: a radio squelch and a short stinger per wave type.
+const ROUND_LINES=[
+  "Dispatch · wave inbound, hold the line",
+  "Signal Command · fresh contacts inside the wire",
+  "Intercom · movement along the floodline",
+  "Tower · undead on the approach, keep your lanes",
+  "Dispatch · they heard you, here they come",
+  "Intercom · sectors moving, stand ready",
+  "Tower · round logged, eyes forward",
+  "Dispatch · another surge on the line"
+];
+function squelch(volume=.09){
+  if(!audio||settings.volume<=0)return;
+  noise(2600,.055,volume);
+  tone(1320,880,.05,volume*.4,"square",.035);
+}
+function jingle(kind="round"){
+  if(settings.stingers===false||!audio||settings.volume<=0)return;
+  squelch(.08);
+  const scales={
+    round:[[196,0],[247,.13],[294,.26]],
+    hunt:[[262,0],[311,.1],[233,.2],[262,.3]],
+    boss:[[98,0],[110,.22],[92,.44],[73,.72]],
+    wave:[[220,0],[277,.12],[330,.24]]
+  };
+  const notes=scales[kind]||scales.round;
+  for(const [hz,delay] of notes){
+    tone(hz,hz*.985,.52,.07,"square",.06+delay);
+    tone(hz*.5,hz*.492,.62,.055,"triangle",.06+delay);
+  }
+}
 function showCaptureState(state){
   captureState=state;
   const bar=$("capture-bar"),button=$("capture-button"),link=$("standalone-link");
@@ -239,28 +311,51 @@ function clearInput(){
 }
 function current(){return game.player.loadout[game.player.slot];}
 function mapRecord(){
-  $("arena-count").textContent=MAPS.length+" arenas";
-  $("record").textContent=record.round?"Best round "+roundLabel(record.round)+" · "+number(record.kills)+" kills"+(record.wins?" · "+record.wins+" cleared":""):"";
+  $("arena-count").textContent=MAPS.length+" arenas · "+(MODES[settings.mode]||MODES.survival).name;
+  const rankName=rankFor(profile.xp).name;
+  $("record").textContent=(record.round?"Best round "+roundLabel(record.round)+" · "+number(record.kills)+" kills"+(record.wins?" · "+record.wins+" cleared":""):"No record yet")+" · "+rankName;
+  const map=MAPS[chosen],stats=arenaProgress[map.id];
+  $("lobby-arena-art").src="arenas/"+map.id+".webp?v=15";
+  $("lobby-arena-art").alt=map.name+" arena";
+  $("lobby-arena-name").textContent=map.name;
+  $("lobby-arena-terrain").textContent=map.category+" · "+map.terrain;
+  $("lobby-arena-best").textContent=stats?.round?"Best round "+roundLabel(stats.round)+" of 50":"Not yet deployed";
+  $("lobby-quality").textContent=GRAPHICS[settings.quality].name;
+  $("lobby-fps").textContent=settings.fpsLimit?settings.fpsLimit+" FPS":"Uncapped";
+  $("lobby-record").textContent=record.kills?number(record.kills)+" kills":"No record yet";
 }
 function createArenaMenu(){
   $("sector-list").innerHTML=MAPS.map((map,i)=>
     '<button class="sector-button" data-action="pick" data-map="'+i+'" aria-pressed="false">'+
-    '<img src="arenas/'+map.id+'.webp" alt="" loading="lazy" decoding="async"><strong>'+map.name+'</strong></button>'
+    '<img src="arenas/'+map.id+'.webp?v=15" alt="" loading="lazy" decoding="async"><strong>'+map.name+'</strong></button>'
   ).join("");
+}
+function refreshModes(){
+  const picker=$("mode-picker");
+  if(!picker)return;
+  picker.innerHTML=Object.entries(MODES).map(([id,mode])=>
+    '<button data-action="mode" data-mode="'+id+'" aria-pressed="'+String(settings.mode===id)+'">'+
+    '<strong>'+mode.name+'</strong><small>'+mode.info+'</small></button>').join("");
 }
 function refreshArena(){
   const map=MAPS[chosen],stats=arenaProgress[map.id];
+  // Keep the lobby card in step with the arena picker.
+  $("lobby-arena-art").src="arenas/"+map.id+".webp?v=15";
+  $("lobby-arena-name").textContent=map.name;
+  $("lobby-arena-terrain").textContent=map.category+" · "+map.terrain;
+  $("lobby-arena-best").textContent=stats?.round?"Best round "+roundLabel(stats.round)+" of 50":"Not yet deployed";
   $("arena-name").textContent=map.name;
   $("arena-category").textContent=map.category;
   $("arena-detail").textContent=map.detail;
   $("arena-terrain").textContent=map.terrain+" · "+WALL_STOCK.length+" wall weapons";
   $("arena-record").textContent=stats?.round?"Best round "+roundLabel(stats.round)+" · 50 rounds":"50 rounds";
   $("arena-difficulty").value=settings.difficulty;
+  refreshModes();
   $("arena-deploy").textContent="Deploy";
   $("arena-deploy").dataset.arena=map.id;
   $("arena-deploy").setAttribute("aria-label","Deploy to "+map.name);
   const image=$("arena-image");
-  const url="arenas/"+map.id+".webp";
+  const url="arenas/"+map.id+".webp?v=15";
   if(image.getAttribute("src")!==url)image.src=url;
   $("sector-list").querySelectorAll("[data-map]").forEach(el=>el.setAttribute("aria-pressed",String(Number(el.dataset.map)===chosen)));
 }
@@ -274,6 +369,7 @@ function openArenas(){
 function closeArenas(){
   $("deployment").hidden=true;
   root.dataset.screen="home";
+  mapRecord();
   $("home").querySelector('[data-action="maps"]')?.focus();
 }
 function saveArenaResult(state,won=false){
@@ -288,6 +384,38 @@ function saveRunResult(state,won=false){
   record.kills=Math.max(record.kills,state.kills);
   if(won)record.wins++;
   saveLocal("last-signal-best",record);
+  profile.xp+=state.xp||0;
+  profile.runs++;
+  profile.kills+=state.kills||0;
+  profile.headshots+=state.stats?.headshots||0;
+  profile.bosses+=state.stats?.bossKills||0;
+  saveProfile();
+}
+function pickContracts(mode){
+  const pool=CONTRACTS.filter(c=>!c.minRound||mode.rounds===Infinity||mode.rounds>=c.minRound);
+  for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
+  return pool.slice(0,3).map(c=>({...c,done:false}));
+}
+function contractValue(c){
+  const g=game;
+  if(c.stat==="round")return g.round;
+  if(c.stat==="earned")return Math.round(g.earned);
+  return g.stats[c.stat]||0;
+}
+function checkContracts(){
+  const g=game;if(!g||!g.contracts)return;
+  for(const c of g.contracts){
+    if(c.done||contractValue(c)<c.goal)continue;
+    c.done=true;
+    g.xp+=c.xp;earn(c.credits);
+    announce("Contract complete · "+c.text+" · +"+c.xp+" XP",4);
+    chime();
+  }
+}
+function bumpStat(id,amount=1){
+  const g=game;if(!g||!g.stats)return;
+  g.stats[id]=(g.stats[id]||0)+amount;
+  checkContracts();
 }
 function start(spec=MAPS[chosen]){
   if(game&&!game.ended)saveRunResult(game);
@@ -303,22 +431,32 @@ function start(spec=MAPS[chosen]){
   const map=buildMap(spec),[x,z,yaw]=spec.start;
   const difficulty=DIFFICULTIES[settings.difficulty];
   game={
-    spec,map,difficulty,time:0,round:0,stage:"prep",stageEnd:0,
+    spec,map,difficulty,mode:MODES[settings.mode]||MODES.survival,time:0,round:0,stage:"prep",stageEnd:0,
     queued:0,waveSize:0,nextSpawn:0,path:null,pathCell:-1,aim:false,
     gum:{id:null,until:0,round:0},combo:{count:0,last:-Infinity,until:0},
     kills:0,cleared:0,earned:0,points:difficulty.credits,repairCredits:0,
-    enemies:[],drops:[],particles:[],throws:[],tacticalFx:[],power:false,
-    streakScore:0,streaks:{ready:[false,false,false],uavUntil:0,package:null,turret:null},box:{slot:0,rolls:0,until:0,ready:0,prize:null},
-    alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0,sale:0},
-    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,stride:0,gait:0,runBlend:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,lethals:[1,1,1],lethalIndex:0,lethalEquipped:false,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,repairAt:0,armor:0,ult:0,ultUntil:0,recoil:0,recoilYaw:0,tacticals:[2,1],tacticalIndex:0,benchCool:0,lastDamageAt:-10},
+    enemies:[],drops:[],particles:[],corpses:[],throws:[],tacticalFx:[],power:false,
+    streakScore:0,streaks:{ready:[false,false,false],uavUntil:0,package:null,turret:null},box:{slot:0,rolls:0,until:0,ready:0,prize:null,free:false},
+    alert:"",alertUntil:0,banner:"",bannerUntil:0,boosts:{double:0,impact:0,sale:0,frenzy:0,blind:0},
+    builds:[],pendingBursts:[],pendingSpawns:[],perkNullUntil:0,bossKind:null,xp:0,contracts:[],rankBefore:"",camos:{},stats:{kills:0,headshots:0,repairs:0,streaks:0,melee:0,bossKills:0,ults:0,plates:0},
+    player:{x,z,yaw,pitch:0,height:0,verticalSpeed:0,slideAmount:0,stride:0,gait:0,runBlend:0,slideUntil:0,nextSlide:0,slideX:0,slideZ:0,hp:100,max:100,loadout:[null,newGun("rivet"),newGun("rescue")],slot:SLOTS.sidearm,slashEnd:0,perks:{},charges:2,lethals:[1,1,1],lethalIndex:0,lethalEquipped:false,revives:0,invulnerable:0,lastHurt:-10,hurt:0,flash:0,cool:0,dry:0,reload:0,repairAt:0,armor:0,ult:0,ultUntil:0,recoil:0,recoilYaw:0,tacticals:[2,1,1,1],tacticalIndex:0,benchCool:0,lastDamageAt:-10},
     ended:false
   };
+  // Service record carries into the run: rank bonuses, equipped camos, intel cache.
+  const rank=rankFor(profile.xp);
+  game.rankBefore=rank.name;
+  game.camos=camoMap();
+  game.contracts=pickContracts(game.mode);
+  if((profile.intel[spec.id]||[]).length>=3)game.box.free=true;
+  if(rank.index>=5)game.player.armor=1;
+  if(rank.index>=10)game.player.tacticals[2]=1;
+  if(rank.index>=15)game.points+=500;
   closeMenu(false);
   lockInterrupted=false;
   $("deployment").hidden=true;
   root.dataset.screen="game";
   $("hud").hidden=false;
-  $("hud-arena").textContent=spec.name;
+  $("hud-arena").textContent=spec.name+(game.mode&&game.mode.name!=="Survival"?" · "+game.mode.name:"");
   clearInput();
   captureLook();
   renderer.build(map,settings.quality,settings);
@@ -345,16 +483,20 @@ function startRound(first=false){
   g.stage="prep";
   g.repairCredits=0;
   g.combo.count=0;g.combo.last=-Infinity;g.combo.until=0;
-  g.stageEnd=g.time+(first?4:3);
-  g.hunt=g.round%7===0;
-  g.queued=5+Math.floor(g.round*1.17)+(g.round===50?8:0);
+  const mode=g.mode||MODES.survival;
+  g.stageEnd=g.time+(first?4:3)*mode.prep;
+  g.bossKind=BOSS_FOR_ROUND(g.round);
+  g.hunt=!g.bossKind&&g.round%7===0;
+  g.queued=Math.round((5+Math.floor(g.round*1.17)+(g.round===50?8:0))*mode.spawn*(g.bossKind?.72:1));
   g.waveSize=g.queued;
   g.nextSpawn=g.stageEnd+.35;
   const isElite=g.round%5===0;
-  banner(g.hunt?"HUNTER WAVE · "+roundLabel(g.round):isElite?"BREACH · "+roundLabel(g.round):"ROUND "+roundLabel(g.round),2.65);
-  if(first)announce("Mystery box in this sector · "+WALL_STOCK.length+" wall weapons across the map",4.2);
-  tone(isElite?82:114,48,.68,.19,"triangle");
-  tone(65,32,.88,.10,"sine",.17);
+  banner(g.bossKind?(g.bossKind==="warden"?"WARDEN AWAKENS · ":"PALE MATRIARCH · ")+roundLabel(g.round):g.hunt?"HUNTER WAVE · "+roundLabel(g.round):isElite?"BREACH · "+roundLabel(g.round):"ROUND "+roundLabel(g.round),2.65);
+  if(first)announce("Mystery box in this sector · "+WALL_STOCK.length+" wall weapons across the map"+(g.box.free?" · Intel cache: first roll free":""),4.2);
+  else if(g.bossKind)announce("Intercom · something heavy is coming through the channels",3.4);
+  else announce(ROUND_LINES[(g.round-2+ROUND_LINES.length)%ROUND_LINES.length],2.8);
+  jingle(g.bossKind?"boss":g.hunt?"hunt":"round");
+  checkContracts();
 }
 function placedMapIndex(x,z){return Math.floor(z)*game.map.size+Math.floor(x);}
 function tileOpen(x,z){
@@ -367,6 +509,7 @@ function canWalk(x,z,r,props=true){
   if(!tileOpen(Math.floor(x-r),Math.floor(z-r))||!tileOpen(Math.floor(x+r),Math.floor(z-r))||
      !tileOpen(Math.floor(x-r),Math.floor(z+r))||!tileOpen(Math.floor(x+r),Math.floor(z+r)))return false;
   if(props&&game.map.obstacles.some(o=>(x-o.x)**2+(z-o.z)**2<(o.r+r)**2))return false;
+  if(game&&game.builds&&game.builds.some(b=>b.hp>0&&(x-b.x)**2+(z-b.z)**2<(r+.52)**2))return false;
   return true;
 }
 function move(actor,dx,dz,r,props=true){
@@ -413,6 +556,30 @@ function visible(ax,az,bx,bz,allowTarget=false){
   }
   return true;
 }
+function makeEnemy(kind,x,z){
+  const g=game,p=g.player,def=ENEMY_STATS[kind]||ENEMY_STATS.walker;
+  const hp=(69+g.round*8+Math.pow(g.round,1.43)*1.27)*g.difficulty.health;
+  const e={
+    x,z,yaw:Math.atan2(p.x-x,p.z-z),kind,hp:hp*(def.hp??1),maxHp:hp*(def.hp??1),
+    speed:(def.speed??.8)+g.round*.017,
+    phase:Math.random()*TAU,gait:0,motion:0,attack:0,hit:0,reachUntil:0,window:null,tear:g.time+.26+Math.random()*.37,
+    boss:Boolean(def.boss),roar:g.time+5.5
+  };
+  g.enemies.push(e);
+  return e;
+}
+function flushSpawns(){
+  const g=game;let guard=0;
+  while(g.pendingSpawns.length&&guard++<24){
+    const item=g.pendingSpawns.shift();
+    let x=item.x,z=item.z;
+    if(!canWalk(x,z,.2,false)){
+      for(const [dx,dz] of [[.6,0],[-.6,0],[0,.6],[0,-.6],[.9,.9],[-.9,.9]])if(canWalk(item.x+dx,item.z+dz,.2,false)){x=item.x+dx;z=item.z+dz;break;}
+    }
+    const e=makeEnemy(item.kind,x,z);
+    if(item.window)e.window=item.window;
+  }
+}
 function spawn(){
   const g=game,p=g.player,r=g.round;
   const ordered=g.map.windows.filter(w=>g.path[placedMapIndex(w.innerX,w.innerZ)]>=0)
@@ -429,23 +596,30 @@ function spawn(){
   }
   const w=roomiest[Math.floor(Math.random()*roomiest.length)];
   const nth=g.waveSize-g.queued;
+  // Boss rounds lead with the boss (round 10, 30, 50 = Warden; 20, 40 = Pale Matriarch).
+  const bossRound=Boolean(g.bossKind)&&nth===0;
   // Independent rolls keep every elite reachable instead of shadowing later kinds.
-  const elite=r%5===0&&nth%Math.max(5,12-Math.floor(r/8))===0;
+  const elite=!g.bossKind&&r%5===0&&nth%Math.max(5,12-Math.floor(r/8))===0;
+  // Crawlers arrive as a small pack every fourth round from round 6 on.
+  const pack=!g.bossKind&&r>=6&&r%4===2&&nth>2&&nth%11===5;
   const kind=g.hunt?"hunter":
+    bossRound?g.bossKind:
     elite?"brute":
+    pack?"crawler":
+    r>=12&&Math.random()<.035?"mute":
+    r>=9&&Math.random()<.06?"bloater":
     r>=8&&Math.random()<.07?"soldier":
     r>=6&&Math.random()<.05?"screamer":
     r>=4&&Math.random()<Math.min(.57,.13+r*.008)?"runner":"walker";
-  const hp=(69+r*8+Math.pow(r,1.43)*1.27)*g.difficulty.health;
-  const e={
-    x:w.innerX,z:w.innerZ,yaw:Math.atan2(p.x-w.innerX,p.z-w.innerZ),kind,
-    hp:hp*(ENEMY_STATS[kind]?.hp??1),
-    speed:(ENEMY_STATS[kind]?.speed??.8)+r*.017,
-    phase:Math.random()*TAU,gait:0,motion:0,attack:0,hit:0,reachUntil:0,window:w,tear:g.time+.26+Math.random()*.37
-  };
-  g.enemies.push(e);
+  const e=makeEnemy(kind,w.innerX,w.innerZ);
+  e.window=w;
   g.queued--;
-  if(nth%5===0){const f=kind==="brute"?73:105;noise(400,.13,.16);tone(f,f*.51,.55,.075,"sawtooth");}
+  if(pack)g.pendingSpawns.push({kind:"crawler",x:w.innerX,z:w.innerZ,window:w},{kind:"crawler",x:w.innerX,z:w.innerZ,window:w});
+  if(bossRound){
+    if(kind==="warden")g.pendingSpawns.push({kind:"runner",x:w.innerX,z:w.innerZ,window:w},{kind:"runner",x:w.innerX,z:w.innerZ,window:w});
+    noise(300,.5,.3);tone(70,36,.9,.24,"sawtooth");
+  }
+  if(nth%5===0||bossRound){const f=kind==="brute"||e.boss?73:105;noise(400,.13,.16);tone(f,f*.51,.55,.075,"sawtooth");}
 }
 function wave(dt){
   const g=game;
@@ -457,10 +631,11 @@ function wave(dt){
     }
     if(g.queued===0&&g.enemies.length===0){
       g.cleared=g.round;
-      if(g.round===50){finish(true);return;}
+      const mode=g.mode||MODES.survival;
+      if(mode.rounds!==Infinity&&g.round>=mode.rounds){finish(true);return;}
       g.stage="break";
-      g.stageEnd=g.time+7;
-      const grant=175+g.round*15;
+      g.stageEnd=g.time+7*mode.break;
+      const grant=Math.round((175+g.round*15)*mode.credits);
       earn(grant);
       if(g.hunt){resupply();announce("Hunter wave cleared · maximum ammo",4);}
       else if(g.round%5===0){
@@ -501,6 +676,12 @@ function smokeAt(x,z){
   }
   return false;
 }
+// Perks are switched off while a Mute or the Pale Matriarch is close enough.
+function hasPerk(id){
+  const g=game,p=g&&g.player;
+  return Boolean(p&&p.perks[id]&&g.time>=(g.perkNullUntil||0));
+}
+function armorCap(){return ARMOR_MAX+(hasPerk("aegis")?2:0);}
 function hurt(amount,source){
   const g=game,p=g.player;
   if(g.time<p.invulnerable||g.time-p.lastHurt<.32)return;
@@ -517,12 +698,12 @@ function hurt(amount,source){
     particles(p.x,1.1,p.z,[.62,.68,.74],5);
     return;
   }
-  p.hp=Math.max(0,p.hp-amount*(activeGum(g)==="shell"?.7:1));
+  p.hp=Math.max(0,p.hp-amount*(activeGum(g)==="shell"?.7:1)*(hasPerk("grit")?.82:1));
   p.hurt=g.time+.53;
   p.hitBearing=Math.atan2(source.x-p.x,source.z-p.z);
   noise(750,.15,.22);tone(85,45,.21,.18);
   if(p.hp>0)return;
-  if(!p.perks.recovery){finish(false);return;}
+  if(!hasPerk("recovery")){finish(false);return;}
   p.perks={};
   p.max=100;p.hp=100;p.invulnerable=g.time+3.2;
   p.reload=0;
@@ -532,6 +713,14 @@ function hurt(amount,source){
 }
 function updateEnemies(dt){
   const g=game,p=g.player;
+  const blind=g.boosts.blind>g.time;
+  // Mutes and the Matriarch smother perks in a short radius around themselves.
+  let nullUntil=g.perkNullUntil||0;
+  for(const e of g.enemies){
+    if(e.kind!=="mute"&&e.kind!=="matriarch")continue;
+    if(gap(e,p)<(e.kind==="matriarch"?7.5:5.5))nullUntil=Math.max(nullUntil,g.time+.3);
+  }
+  g.perkNullUntil=nullUntil;
   for(const e of g.enemies){
     const distance=gap(e,p);
     e.motion=Math.max(0,(e.motion||0)-dt*5);
@@ -539,7 +728,32 @@ function updateEnemies(dt){
     // the point-blank attack check below.
     if(e.stunUntil>g.time){
       e.attack=Math.max(0,e.attack-dt*1.9);
+      e.motion=0;
       continue;
+    }
+    // Deployed barricades stop a lane; anything touching one hacks at it instead.
+    if(g.builds.length){
+      const wall=g.builds.find(b=>b.hp>0&&gap(e,b)<1.02);
+      if(wall){
+        e.yaw=Math.atan2(wall.x-e.x,wall.z-e.z);
+        if(g.time>=(e.buildAt||0)){
+          e.buildAt=g.time+.85;e.reachUntil=g.time+.22;
+          wall.hp-=(e.boss?15:e.kind==="brute"?10:5);
+          particles(wall.x,.7,wall.z,[.62,.45,.26],4);
+          noise(330,.09,.15);
+          if(wall.hp<=0){wall.hp=0;announce("Barricade destroyed");particles(wall.x,.6,wall.z,[.62,.45,.26],14);noise(220,.3,.2);}
+        }
+        e.motion=0;
+        continue;
+      }
+    }
+    if(e.kind==="warden"&&g.time>=(e.roar||0)){
+      e.roar=g.time+11;
+      if(g.enemies.length<16&&distance<16){
+        for(let i=0;i<2;i++)g.pendingSpawns.push({kind:"runner",x:e.x,z:e.z});
+        announce("The Warden calls the horde",2.6);
+        noise(240,.45,.3);tone(64,40,.7,.2,"sawtooth");
+      }
     }
     if(e.window){
       if(e.window.boards>0&&g.time>=e.tear){
@@ -556,9 +770,9 @@ function updateEnemies(dt){
     }
     if(distance<.80||g.time>=(e.seeAt||0)){
       e.seeAt=g.time+.16+Math.random()*.13;
-      e.sees=visible(e.x,e.z,p.x,p.z)&&!smokeAt(p.x,p.z);
+      e.sees=!blind&&visible(e.x,e.z,p.x,p.z)&&!smokeAt(p.x,p.z);
     }
-    if(distance<.80&&e.sees){
+    if(distance<.80&&e.sees&&!blind){
       e.yaw=Math.atan2(p.x-e.x,p.z-e.z);
       e.attack+=dt;
       if(e.attack>.89){
@@ -570,7 +784,8 @@ function updateEnemies(dt){
       continue;
     }
     e.attack=Math.max(0,e.attack-dt*1.9);
-    const target=enemyTarget(e,p);
+    // While blinded, undead stagger toward a drifting point instead of the player.
+    const target=blind?{x:e.x+Math.sin((e.phase||0)+g.time*.55)*2.4,z:e.z+Math.cos((e.phase||0)*1.7+g.time*.48)*2.4}:enemyTarget(e,p);
     let dx=target.x-e.x,dz=target.z-e.z;
     const len=Math.max(.001,Math.hypot(dx,dz));
     e.yaw=Math.atan2(dx,dz);
@@ -584,7 +799,7 @@ function updateEnemies(dt){
         avoidZ+=z*(.29-sq)*2.2;
       }
     }
-    const pace=e.speed*(e.hit>g.time?.64:1)*(TERRAIN[terrainAt(g.map,e.x,e.z)].speed||1)*dt;
+    const pace=e.speed*(e.hit>g.time?.64:1)*(TERRAIN[terrainAt(g.map,e.x,e.z)].speed||1)*slowAt(e.x,e.z)*dt;
     const beforeX=e.x,beforeZ=e.z;
     move(e,(dx+clamp(avoidX,-.36,.36))*pace,(dz+clamp(avoidZ,-.36,.36))*pace,.16,false);
     const traveled=Math.hypot(e.x-beforeX,e.z-beforeZ);
@@ -643,51 +858,97 @@ function kill(e,head,loot=true,meleeKill=false){
   combo.last=g.time;
   if(combo.count>=2)combo.until=g.time+1.6;
   combatCredits((ENEMY_STATS[e.kind]?.bounty??100)+(meleeKill?50:head?30:0));
-  particles(e.x,1,e.z,e.kind==="brute"?BLUE:RUST,e.kind==="brute"?12:7);
-  if(loot&&g.drops.length<5&&(g.kills%14===0||e.kind==="brute"||Math.random()<.055)){
-    const random=Math.random();
-    const kind=random<.36?"ammo":random<.53?"double":random<.71?"impact":random<.87?"repair":random<.93?"surge":"sale";
-    g.drops.push({x:e.x,z:e.z,kind,until:g.time+20});
+  particles(e.x,1,e.z,e.boss||e.kind==="brute"?BLUE:RUST,e.boss?18:e.kind==="brute"?12:7);
+  if(g.stats){
+    g.stats.kills++;
+    if(head)g.stats.headshots++;
+    if(meleeKill)g.stats.melee++;
+    g.xp+=ENEMY_STATS[e.kind]?.xp??10;
   }
+  if(e.boss)announce(ENEMY_STATS[e.kind].name+" down · the horde staggers",3.6);
+  // Leave a body where it fell. The oldest is dropped when the cap is reached.
+  const bodyCap=settings.quality==="low"?5:10;
+  g.corpses.push({
+    x:e.x,z:e.z,yaw:e.yaw,kind:e.kind,death:g.time,phase:e.phase||0,
+    pool:.55+((e.phase||0)%1)*.6
+  });
+  if(g.corpses.length>bodyCap)g.corpses.splice(0,g.corpses.length-bodyCap);
+  if(loot&&g.drops.length<5&&(e.boss||g.kills%11===0||e.kind==="brute"||Math.random()<.06)){
+    g.drops.push({x:e.x,z:e.z,kind:rollDrop(),until:g.time+20});
+  }
+  if(e.boss&&g.drops.length<5)g.drops.push({x:e.x+.3,z:e.z+.3,kind:"ammo",until:g.time+25});
+  // Bloaters burst a moment later and the Matriarch tears open into crawlers.
+  if(e.kind==="bloater")g.pendingBursts.push({x:e.x,z:e.z,round:g.round});
+  if(e.kind==="matriarch")for(let i=0;i<3;i++)g.pendingSpawns.push({kind:"crawler",x:e.x,z:e.z});
+  checkContracts();
 }
 function strike(e,amount,head,meleeKill=false){
   e.hit=game.time+.14;e.hp-=amount;
-  if(e.hp<=0||game.boosts.impact>game.time&&e.kind!=="brute"){
+  if(e.hp<=0||game.boosts.impact>game.time&&e.kind!=="brute"&&!e.boss){
     kill(e,head,true,meleeKill);
     game.player.killmark=game.time+.2;
     $("hitmarker").classList.add("kill");
+    return true;
+  }
+  return false;
+}
+// Per-weapon kill tracking feeds camo unlocks and a trickle of XP.
+function trackGunKill(id,head){
+  const g=game;if(!g||!WEAPONS[id])return;
+  const before=Object.keys(CAMOS).filter(c=>c!=="standard"&&camoUnlocked(id,c));
+  const stats=gunProgress(id);
+  stats.kills++;if(head)stats.heads++;
+  g.xp+=head?2:1;
+  for(const camo of Object.keys(CAMOS)){
+    if(camo==="standard"||before.includes(camo)||!camoUnlocked(id,camo))continue;
+    announce(CAMOS[camo].name+" camo unlocked · "+WEAPONS[id].name+" · equip it in Records",4.2);
+    chime();
+    g.camos=camoMap();saveProfile();
   }
 }
+function rollDrop(){
+  const entries=Object.entries(DROPS);let total=0;
+  for(const [,drop] of entries)total+=drop.weight||1;
+  let roll=Math.random()*total;
+  for(const [kind,drop] of entries){roll-=drop.weight||1;if(roll<=0)return kind;}
+  return "ammo";
+}
 function pickup(item){
-  const g=game;
-  if(item.kind==="ammo"){resupply();announce("Max ammo · magazines and reserves refilled");}
-  if(item.kind==="sale"){
-    g.boosts.sale=g.time+25;
-    announce("Box Rush · mystery box rolls cost 100 for 25 seconds",4);
-  }
-  if(item.kind==="double"){g.boosts.double=g.time+25;announce("Double credits · 25 seconds");}
-  if(item.kind==="impact"){g.boosts.impact=g.time+18;announce("Overcharge · instant kills on ordinary undead",3.6);}
+  const g=game,def=DROPS[item.kind]||DROPS.ammo;
+  if(item.kind==="ammo"){resupply();announce(def.name+" · magazines and reserves refilled");}
+  if(item.kind==="sale"){g.boosts.sale=g.time+25;announce(def.name+" · mystery box rolls cost 100 for 25 seconds",4);}
+  if(item.kind==="double"){g.boosts.double=g.time+25;announce(def.name+" · 2× credits for 25 seconds");}
+  if(item.kind==="impact"){g.boosts.impact=g.time+18;announce(def.name+" · instant kills on ordinary undead, 18 seconds",3.6);}
   if(item.kind==="repair"){
     for(const window of g.map.windows){
       window.repairedAt??=[];
       for(let board=window.boards;board<3;board++)window.repairedAt[board]=g.time;
       window.boards=3;
     }
-    announce("Repair kit · all barricades restored");
+    announce(def.name+" · all barricades restored");
   }
   if(item.kind==="surge"){
     const enemies=g.enemies.slice();
     for(const enemy of enemies)kill(enemy,false,false);
-    announce("Surge · all active undead eliminated");
+    announce(def.name+" · all active undead eliminated");
     noise(660,.22,.28);
   }
+  if(item.kind==="freeze"){
+    for(const enemy of g.enemies)if(!enemy.boss){enemy.stunUntil=Math.max(enemy.stunUntil||0,g.time+8);enemy.hit=g.time+.2;}
+    particles(g.player.x,1,g.player.z,[.56,.82,.97],12);
+    announce(def.name+" · active undead frozen in place for 8 seconds",3.6);
+    tone(1200,420,.5,.12,"sine");
+  }
+  if(item.kind==="frenzy"){g.boosts.frenzy=g.time+20;announce(def.name+" · faster fire and reload for 20 seconds",3.6);tone(420,760,.3,.1,"square");}
+  if(item.kind==="blind"){g.boosts.blind=g.time+10;announce(def.name+" · undead lose track of you for 10 seconds",3.6);noise(900,.3,.14);}
+  if(item.kind==="jackpot"){const payout=400+g.round*40;earn(payout);announce(def.name+" · +"+number(payout)+" credits",3.4);}
   chime();
 }
 function reload(){
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
   if(p.lethalEquipped||def.shape==="blade"||p.reload>g.time||gun.ammo===def.mag||!gun.stock)return;
   p.reloadBegan=g.time;
-  p.reload=g.time+def.reload*(p.perks.hands||activeGum(g)==="hands"?.65:1);
+  p.reload=g.time+def.reload*(hasPerk("hands")||activeGum(g)==="hands"?.65:1)*(g.boosts.frenzy>g.time?.78:1);
   noise(1600,.10,.13);tone(125,72,.15,.08);
 }
 function hitTest(yaw,pitch,max){
@@ -763,7 +1024,7 @@ function fire(){
     return;
   }
   gun.ammo--;
-  p.cool=g.time+def.rate;p.flash=g.time+.064;
+  p.cool=g.time+def.rate*(g.boosts.frenzy>g.time?.74:1);p.flash=g.time+.064;
   if(def.splash){tone(535,95,.24,.23,"sawtooth");noise(1800,.13,.11);}
   else{noise(def.pellets?1900:3550,.13,def.pellets?.59:.43);tone(def.pellets?93:132,42,.11,.22);}
   const level=[1,1.8,2.8,4.15][gun.level];
@@ -777,11 +1038,18 @@ function fire(){
     if(!result)continue;
     const {e,head,y}=result;
     hit=true;
-    strike(e,def.damage*(head?1.88:1)*level*boost,head);
-    particles(e.x,y,e.z,def.splash?BLUE:RUST,head?(settings.quality==="low"?4:6):3);
+    const ex=e.x,ez=e.z;
+    const killed=strike(e,def.damage*(head?1.88:1)*(head&&hasPerk("deadeye")?1.35:1)*level*boost,head);
+    if(killed)trackGunKill(gun.id,head);
+    particles(ex,y,ez,def.splash?BLUE:RUST,head?(settings.quality==="low"?4:6):3);
+    // The Hoarfrost Coil locks what it touches in place for a couple of seconds.
+    if(def.freeze&&!killed&&!e.boss)e.stunUntil=Math.max(e.stunUntil||0,g.time+def.freeze);
     if(def.splash){
       for(const other of g.enemies.slice()){
-        if(other!==e&&gap(e,other)<def.splash&&visible(e.x,e.z,other.x,other.z))strike(other,def.damage*.55*level*boost,false);
+        if(other===e||gap({x:ex,z:ez},other)>=def.splash||!visible(ex,ez,other.x,other.z))continue;
+        const splashKilled=strike(other,def.damage*.55*level*boost,false);
+        if(splashKilled)trackGunKill(gun.id,false);
+        if(def.freeze&&!splashKilled&&!other.boss)other.stunUntil=Math.max(other.stunUntil||0,g.time+def.freeze*.7);
       }
     }
   }
@@ -821,7 +1089,6 @@ function meleeLunge(){
   if(canWalk(x,z,.24,false)){p.x=x;p.z=z;}
   p.yaw=Math.atan2(e.x-p.x,e.z-p.z);
   noise(520,.1,.12);
-  if(p.perks.stamina&&p.slideUntil>g.time)p.slideUntil=Math.max(p.slideUntil,g.time+.12);
 }
 function meleeImpact(){
   const g=game,p=g.player,knife=p.loadout[SLOTS.knife];
@@ -829,7 +1096,7 @@ function meleeImpact(){
   const def=WEAPONS[knife.id],level=[1,1.8,2.8,4.15][knife.level];
   const match=hitTest(p.yaw,p.pitch-.14,def.range)||hitTest(p.yaw,p.pitch,def.range);
   if(match){
-    strike(match.e,(def.damage+Math.min(90,g.round*3))*level,false,true);
+    if(strike(match.e,(def.damage+Math.min(90,g.round*3))*level,false,true))trackGunKill(knife.id,false);
     p.hitmark=g.time+.14;
   }
 }
@@ -852,7 +1119,7 @@ function findDeploySpot(distance){
     for(const side of [0,.5,-.5,Math.PI]){
       const angle=p.yaw+side;
       const x=p.x+Math.sin(angle)*d,z=p.z+Math.cos(angle)*d;
-      if(canWalk(x,z,.42))return {x,z};
+      if(canWalk(x,z,.42,false))return {x,z};
     }
   }
   return {x:p.x,z:p.z};
@@ -864,8 +1131,9 @@ function throwTactical(){
   // here made the key feel broken whenever the selected type was empty.
   let index=p.tacticalIndex;
   if(!p.tacticals[index]){
-    const other=(index+1)%TACTICALS.length;
-    if(!p.tacticals[other]){
+    // Any canister the player still carries can be thrown next.
+    const other=TACTICALS.findIndex((_,i)=>i!==index&&p.tacticals[i]>0);
+    if(other<0){
       announce("No tactical gear · buy restocks at the reforge bench");
       p.dry=g.time+.9;
       return;
@@ -875,16 +1143,32 @@ function throwTactical(){
   const def=TACTICALS[index];
   const dx=Math.sin(p.yaw),dz=Math.cos(p.yaw);
   let x=p.x,z=p.z;
-  for(let d=.2;d<=6.2;d+=.2){
+  // Barricades need a step of clearance so the player is never sealed in place.
+  for(let d=def.id==="barricade"?1:.2;d<=6.2;d+=.2){
     const tx=p.x+dx*d,tz=p.z+dz*d;
-    if(!canWalk(tx,tz,.08,false))break;
+    if(!canWalk(tx,tz,def.id==="barricade"?.3:.08,false))break;
     x=tx;z=tz;
   }
   p.tacticals[index]--;
   p.cool=g.time+.62;
+  if(def.id==="barricade"){
+    g.builds.push({x,z,yaw:p.yaw,hp:26,max:26,until:g.time+TACTICAL_DURATION.barricade,placed:g.time});
+    announce("Barricade placed · it blocks the lane until they break it",3.2);
+    noise(360,.2,.2);tone(140,90,.22,.12);
+    return;
+  }
   g.tacticalFx.push({id:def.id,x,z,start:g.time,until:g.time+TACTICAL_DURATION[def.id],radius:def.radius,burst:false});
   noise(620,.16,.15);
   tone(240,180,.2,.09,"sine");
+}
+// Snare canisters drag anything standing inside them to a crawl.
+function slowAt(x,z){
+  const g=game;
+  for(const fx of g.tacticalFx||[]){
+    if(fx.id!=="snare"||fx.until<=g.time||g.time-fx.start<.25)continue;
+    if((x-fx.x)**2+(z-fx.z)**2<fx.radius*fx.radius)return .42;
+  }
+  return 1;
 }
 function tickTacticals(){
   const g=game;
@@ -901,6 +1185,11 @@ function tickTacticals(){
           e.hit=g.time+.12;
         }
       }
+    }
+    if(fx.id==="snare"&&!(fx.tick>g.time)){
+      // Slow canisters billow in place for their whole duration.
+      fx.tick=g.time+.4;
+      particles(fx.x,.5+Math.random()*.5,fx.z,[.55,.36,.86],3);
     }
   }
 }
@@ -952,6 +1241,7 @@ function useUltimate(){
     return;
   }
   p.ult=0;p.ultUntil=g.time+13;
+  bumpStat("ults");
   p.invulnerable=Math.max(p.invulnerable,g.time+.5);
   particles(p.x,1,p.z,BLUE,18);
   announce("OVERDRIVE · 13 seconds of faster, harder-hitting fire",4);
@@ -959,20 +1249,19 @@ function useUltimate(){
 }
 function activateStreak(){
   const g=game,s=g.streaks;
-  const turretActive=Boolean(s.turret&&s.turret.until>g.time);
-  const index=s.ready.findIndex((ready,i)=>ready&&!(i===2&&turretActive));
+  if(s.turret&&s.ready[2]){announce("A sentry post is already deployed");return;}
+  const index=s.ready.findIndex(Boolean);
   if(index<0){
-    announce(turretActive&&s.ready[2]?"A sentry post is already deployed":"No scorestreak ready · keep earning credits");
+    announce("No scorestreak ready · keep earning credits");
     tone(180,140,.1,.06);
     return;
   }
   const def=SCORESTREAKS[index];
   g.streakScore=Math.max(0,Math.round(g.streakScore-def.cost*.62));
-  // Recompute the other tiers after the spend so a drained meter cannot leave
-  // a higher streak falsely ready. The used tier stays spent until the next
-  // credit gain re-evaluates the ladder.
-  for(let i=0;i<SCORESTREAKS.length;i++)if(i!==index)s.ready[i]=g.streakScore>=SCORESTREAKS[i].cost;
-  s.ready[index]=false;
+  // Readiness is derived from the score, not left over from before the spend.
+  // Otherwise a slot below its cost stayed "READY" and could be fired free.
+  for(let i=0;i<SCORESTREAKS.length;i++)s.ready[i]=g.streakScore>=SCORESTREAKS[i].cost;
+  bumpStat("streaks");
   if(index===0){
     s.uavUntil=g.time+20;
     announce("UAV online · targets marked for 20 seconds",3.6);
@@ -993,24 +1282,25 @@ function activateStreak(){
 }
 function benchPrice(amount){
   const g=game;
-  return Math.round(amount*(g.player.perks.engineer?.8:1));
+  return Math.round(amount*(hasPerk("engineer")?.8:1));
 }
 function refillTacticals(){
   const g=game,p=g.player;
   if(g.time<p.benchCool)return;
   p.benchCool=g.time+.3;
-  if(p.armor<ARMOR_MAX){
+  const cap=armorCap();
+  if(p.armor<cap){
     if(!spend(benchPrice(BENCH_ARMOR_PRICE)))return;
     p.armor++;
-    announce("Plate carrier reinforced · armor "+p.armor+"/"+ARMOR_MAX);
+    bumpStat("plates");
+    announce("Plate carrier reinforced · armor "+p.armor+"/"+cap);
     chime();
     return;
   }
-  if(p.tacticals[0]+p.tacticals[1]<6){
+  if(p.tacticals.some(count=>count<2)){
     if(!spend(benchPrice(BENCH_TACTICAL_PRICE)))return;
-    p.tacticals[0]=Math.min(3,p.tacticals[0]+1);
-    p.tacticals[1]=Math.min(3,p.tacticals[1]+1);
-    announce("Tactical restock · "+p.tacticals[0]+" flash · "+p.tacticals[1]+" smoke");
+    p.tacticals=p.tacticals.map(count=>Math.min(2,count+1));
+    announce("Tactical restock · one of each canister");
     chime();
     return;
   }
@@ -1086,19 +1376,19 @@ function label(s){
     if(!g.power)return "Arc trap · Restore power";
     if(s.activeUntil>g.time)return "Arc trap · Active";
     if(s.readyAt>g.time)return "Arc trap · "+Math.ceil(s.readyAt-g.time)+"s";
-    return "Arm arc trap · "+number(benchPrice(TRAP_PRICE));
+    return "Arm arc trap · "+number(TRAP_PRICE);
   }
   if(s.type==="vendor"){
-    if(p.armor<ARMOR_MAX)return "Armor plate "+p.armor+"/"+ARMOR_MAX+" · "+number(benchPrice(BENCH_ARMOR_PRICE));
-    if(p.tacticals[0]+p.tacticals[1]<6)return "Tactical restock · "+number(benchPrice(BENCH_TACTICAL_PRICE));
+    if(p.armor<armorCap())return "Armor plate "+p.armor+"/"+armorCap()+" · "+number(benchPrice(BENCH_ARMOR_PRICE));
+    if(p.tacticals.some(count=>count<2))return "Tactical restock · "+number(benchPrice(BENCH_TACTICAL_PRICE));
     return "Armor and tacticals full";
   }
-  if(s.type==="box")return g.box.prize?"Take "+WEAPONS[g.box.prize].name:g.box.until>g.time?"Mystery box rolling…":"Mystery box · "+number(boxPrice(g));
+  if(s.type==="box")return g.box.prize?"Take "+WEAPONS[g.box.prize].name+(["tesla","rift","frost"].includes(g.box.prize)?" · WONDER WEAPON":""):g.box.until>g.time?"Mystery box rolling…":g.box.free?"Mystery box · FREE intel roll":"Mystery box · "+number(boxPrice(g));
   return !g.power?"Reforge bench · Restore power":gun.level===3?(weaponSlot(gun.id)===SLOTS.knife?"Knife fully reforged":"Resupply "+WEAPONS[gun.id].name+" · 800"):"Reforge "+WEAPONS[gun.id].name+" · "+number(upgradePrice(gun));
 }
 function upgradePrice(gun){return [3500,4900,6500][gun.level];}
 function activeGum(state){return state.gum.until>state.time?state.gum.id:null;}
-function boxPrice(state){return state.boosts.sale>state.time?100:BOX_PRICE;}
+function boxPrice(state){return state.box.free?0:state.boosts.sale>state.time?100:BOX_PRICE;}
 function interact(repeated=false){
   const g=game,p=g.player;
   if(repeated&&p.repairAt>g.time)return;
@@ -1114,6 +1404,7 @@ function interact(repeated=false){
     (s.repairedAt??=[])[s.boards++]=g.time;
     p.repairBegan=g.time;
     if(g.repairCredits<60){g.repairCredits+=15;combatCredits(15);}
+    bumpStat("repairs");
     noise(530,.085,.21);
     if(s.boards===3)announce("Barricade repaired");
   }
@@ -1173,7 +1464,7 @@ function interact(repeated=false){
       g.box.prize=null;g.box.until=0;g.box.closedAt=g.time;
     }else if(g.box.until<=g.time){
       const price=boxPrice(g);
-      if(!spend(price))return;
+      if(price>0&&!spend(price))return;
       g.box.paid=price;g.box.openedAt=g.time;g.box.closedAt=undefined;
       g.box.until=g.time+13;g.box.ready=g.time+1.55;g.box.rolls++;
       tone(310,640,.42,.13);tone(420,530,.42,.11,"triangle",.15);
@@ -1192,6 +1483,7 @@ function boxTick(){
       return;
     }
     b.prize=BOX_POOL[Math.floor(Math.random()*BOX_POOL.length)];
+    b.free=false;
     chime();
   }
   if(b.prize&&g.time>=b.until){b.prize=null;b.closedAt=b.until;}
@@ -1219,7 +1511,7 @@ function updateEnemyMarkers(){
     const x=50+(dx*cos-dz*sin)*zoom/depth*canvas.clientHeight/canvas.clientWidth*50;
     const y=50-(1.05*Math.cos(p.pitch)-depth*Math.sin(p.pitch))*zoom/depth*50;
     if(Math.abs(x-50)>46||Math.abs(y-50)>46)continue;
-    html+='<i class="'+(e.kind==="brute"?"brute":e.kind==="soldier"?"soldier":"")+'" style="left:'+x.toFixed(1)+'%;top:'+y.toFixed(1)+'%"></i>';
+    html+='<i class="'+(e.boss||e.kind==="brute"?"brute":e.kind==="soldier"?"soldier":"")+'" style="left:'+x.toFixed(1)+'%;top:'+y.toFixed(1)+'%"></i>';
   }
   if(holder.innerHTML!==html)holder.innerHTML=html;
 }
@@ -1248,7 +1540,7 @@ function updateBoxMarker(target){
 }
 function updatePickupMarker(){
   const g=game,marker=$("box-marker"),p=g.player,drop=g.streaks.package;
-  if(!drop||drop.until<g.time||!visible(p.x,p.z,drop.x,drop.z)){marker.hidden=true;return;}
+  if(!drop||drop.until<g.time){marker.hidden=true;return;}
   const dx=drop.x-p.x,dz=drop.z-p.z;
   const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw),tilt=Math.sin(p.pitch),rise=Math.cos(p.pitch);
   const ahead=dx*sin+dz*cos,depth=ahead*rise+.57*tilt;
@@ -1264,6 +1556,28 @@ function updatePickupMarker(){
 }
 function updateAim(){
   game.aim=!game.player.lethalEquipped&&WEAPONS[current().id].shape!=="blade"&&(mouseAim||touch.aim||held("aim"));
+}
+function collectIntel(spot){
+  const g=game,id=g.map.spec.id,list=profile.intel[id]||(profile.intel[id]=[]);
+  const fresh=!list.includes(spot.index);
+  const log=INTEL_LOGS[intelLogIndex(id,spot.index)];
+  if(!fresh){announce("Intel "+list.length+"/3 · already logged",2.6);return;}
+  list.push(spot.index);g.xp+=60;
+  chime();saveProfile();
+  if(list.length>=3)announce("Intel 3/3 · "+log.text+" · "+g.map.spec.name+" supply cache unlocked: +600 starting credits and a free first box roll",7);
+  else announce("Intel "+list.length+"/3 · "+log.title+" — "+log.text,6);
+}
+// Bloaters burst on a short delay so a chain of them never recurses.
+function flushBursts(){
+  const g=game;let guard=0;
+  while(g.pendingBursts.length&&guard++<12){
+    const burst=g.pendingBursts.shift();
+    particles(burst.x,.9,burst.z,[.60,.80,.32],16);
+    noise(260,.3,.26);tone(88,40,.38,.18,"sawtooth");
+    for(const other of g.enemies.slice())if(gap(burst,other)<2.3)strike(other,400+burst.round*12,false);
+    if(gap(burst,g.player)<2.3)hurt(30*g.difficulty.hurt,burst);
+    if(g.ended)return;
+  }
 }
 function update(dt){
   if(dt<=0)return;
@@ -1291,16 +1605,17 @@ function update(dt){
   const force=Math.max(1,inputLength);
   const sprint=held("sprint")||keyBindings.sprint==="ShiftLeft"&&unassignedKey("ShiftRight");
   const terrainSpeed=TERRAIN[terrainAt(g.map,p.x,p.z)].speed||1;
-  const speed=(g.aim?1.45:sprint?4.18:2.83)*(p.perks.boots?1.15:1)*(activeGum(g)==="rush"?1.18:1)*(p.ultUntil>g.time?1.3:1)*terrainSpeed;
+  // Long Haul upgrades the sprint rather than inventing a stamina bar.
+  const sprintSpeed=4.18*(hasPerk("stamina")?1.22:1);
+  const speed=(g.aim?1.45:sprint?sprintSpeed:2.83)*(hasPerk("boots")?1.15:1)*(activeGum(g)==="rush"?1.18:1)*(p.ultUntil>g.time?1.3:1)*terrainSpeed;
   const side=Math.cos(p.yaw),ahead=Math.sin(p.yaw);
   const moveX=ahead*forward+side*strafe,moveZ=side*forward-ahead*strafe;
   if(p.jumpRequested&&p.height===0&&g.time>=p.slideUntil)p.verticalSpeed=3.9;
   if(p.slideRequested&&g.time>=p.nextSlide&&p.height===0&&p.verticalSpeed===0&&inputLength>.15){
     p.slideX=moveX/inputLength;
     p.slideZ=moveZ/inputLength;
-    // Long Haul buys a longer, quicker slide and a shorter recovery window.
-    p.slideUntil=g.time+(p.perks.stamina?.70:.54);
-    p.nextSlide=g.time+(p.perks.stamina?.78:.86);
+    p.slideUntil=g.time+(hasPerk("stamina")?.70:.54);
+    p.nextSlide=g.time+(hasPerk("stamina")?.70:.86);
   }
   p.jumpRequested=p.slideRequested=false;
   if(p.height>0||p.verticalSpeed>0){
@@ -1311,7 +1626,7 @@ function update(dt){
   p.slideAmount+=((sliding?1:0)-p.slideAmount)*(1-Math.exp(-dt*20));
   const fromX=p.x,fromZ=p.z;
   if(sliding){
-    const distance=(2.8+7*(p.slideUntil-g.time))*dt*terrainSpeed*(p.perks.stamina?1.22:1);
+    const distance=(2.8+7*(p.slideUntil-g.time))*dt*terrainSpeed;
     const {x,z}=p;
     move(p,p.slideX*distance,p.slideZ*distance,.24);
     if(Math.hypot(p.x-x,p.z-z)<distance*.12)p.slideUntil=g.time;
@@ -1346,10 +1661,19 @@ function update(dt){
   if(g.throws.length)tickLethals();
   tickTacticals();
   tickStreaks();
+  flushSpawns();
   wave(dt);
   if(g.ended)return;
+  // Intel caches are logged just by walking over them.
+  if(g.map.intel)for(const spot of g.map.intel){
+    if(spot.taken||gap(spot,p)>.85)continue;
+    spot.taken=true;collectIntel(spot);
+  }
   updateEnemies(dt);
   if(g.ended)return;
+  flushBursts();
+  if(g.ended)return;
+  if(g.builds.length)g.builds=g.builds.filter(build=>build.hp>0&&build.until>g.time);
   if(g.drops.length)g.drops=g.drops.filter(item=>{
     if(item.until<g.time)return false;
     if(gap(item,p)<.62){pickup(item);return false;}
@@ -1362,6 +1686,9 @@ function update(dt){
     if(item.life>0&&item.y>0)g.particles[activeParticles++]=item;
   }
   g.particles.length=activeParticles;
+  // Bodies stay for a while, then are cleared so the floor does not fill up.
+  const corpseLife=26;
+  if(g.corpses.length)g.corpses=g.corpses.filter(body=>g.time-body.death<corpseLife);
 }
 function refreshHud(){
   const g=game,p=g.player,gun=current(),def=WEAPONS[gun.id];
@@ -1398,12 +1725,21 @@ function refreshHud(){
   $("inventory").textContent="Shock "+p.charges+" · "+p.loadout.map((item,slot)=>
     key(Object.keys(SLOTS)[slot])+": "+(item?WEAPONS[item.id].name:"Empty")).join(" · ");
   const gum=activeGum(g);
-  $("effects").textContent=[gum?GUMS[gum].name+" "+Math.ceil(g.gum.until-g.time)+"s":"",...Object.keys(p.perks).map(k=>PERKS[k].name),g.boosts.double>g.time?"2× credits":"",g.boosts.impact>g.time?"Overcharge":"",g.boosts.sale>g.time?"Box Rush "+Math.ceil(g.boosts.sale-g.time)+"s":""].filter(Boolean).join(" · ");
+  const muted=g.time<(g.perkNullUntil||0);
+  $("effects").textContent=[gum?GUMS[gum].name+" "+Math.ceil(g.gum.until-g.time)+"s":"",...Object.keys(p.perks).map(k=>muted?PERKS[k].name+" (muted)":PERKS[k].name),g.boosts.double>g.time?"2× credits":"",g.boosts.impact>g.time?"Overcharge":"",g.boosts.sale>g.time?"Box Rush "+Math.ceil(g.boosts.sale-g.time)+"s":"",g.boosts.frenzy>g.time?"Frenzy "+Math.ceil(g.boosts.frenzy-g.time)+"s":"",g.boosts.blind>g.time?"Blind Spot "+Math.ceil(g.boosts.blind-g.time)+"s":""].filter(Boolean).join(" · ");
   const target=nearby();
   $("prompt").textContent=target?(mediaTouch()?"":"["+displayKey(keyBindings.use)+"]  ")+label(target):"";
   updateBoxMarker(target);
-  $("armor").textContent=p.armor+"/"+ARMOR_MAX;
-  $("tactical").textContent=p.tacticals[0]+"F · "+p.tacticals[1]+"S";
+  $("armor").textContent=p.armor+"/"+armorCap();
+  const boss=g.enemies.find(enemy=>enemy.boss),bossBar=$("boss-bar");
+  if(bossBar){
+    bossBar.hidden=!boss;
+    if(boss){
+      $("boss-name").textContent=ENEMY_STATS[boss.kind].name.toUpperCase()+(boss.hp<boss.maxHp*.5?" · STAGGERING":"");
+      $("boss-fill").style.width=Math.max(0,Math.min(100,boss.hp/boss.maxHp*100))+"%";
+    }
+  }
+  $("tactical").textContent=p.tacticals.map((count,index)=>count+(TACTICALS[index].short||"")).join(" ");
   $("ultimate").textContent=p.ultUntil>g.time?"ACTIVE":Math.floor(p.ult)+"%";
   $("hud").dataset.ult=p.ult>=100&&p.ultUntil<=g.time?"ready":"";
   const streak=g.streaks,topCost=SCORESTREAKS[SCORESTREAKS.length-1].cost;
@@ -1447,14 +1783,16 @@ const helpRows = () => [
   [[key("primary"),key("sidearm"),key("knife")].join(" / "),"Select primary, sidearm, or knife"],
   [key("use")+" / "+key("melee"),"Use or buy. Hold to repair barricades. Melee kills earn extra credits."],
   [key("shock")+" / "+key("map"),"Shock charge / sector map"],
-  [key("tactical"),"Throw a flashbang or smoke canister. Flashbangs stun the horde for 3.4s; smoke hides you."],
+  [key("tactical"),"Throw or place the selected tactical: flashbang, smoke, snare cloud or barricade kit. The snare slows, the barricade blocks a lane until it is hacked apart."],
+  ["Kill drops","Power-ups: Max Ammo, Double Credits, Overcharge, Repair Kit, Surge, Box Rush, Deep Freeze, Frenzy, Blind Spot and Jackpot. Bosses arrive every tenth round."],
+  ["Intel","Three intel caches are hidden in every arena. Find all three for that arena to unlock a supply cache: +600 starting credits and a free first box roll."],
   [key("streak")+" / "+key("ultimate"),"Fire the next scorestreak (UAV, munitions drop, sentry) or your specialist Overdrive at 100%."],
   ["Esc","Pause and release the mouse. Resume to capture it again."],
   ["Touch","Use the stick to move and drag the scene to look. Use the on-screen actions."]
 ];
 const qualityCopy = {
-  low:"640px base render cap · lowest GPU load",
-  medium:"1,000px base render cap · extra arena detail",
+  low:"780px base render cap · light FXAA and sharpening · lowest GPU load",
+  medium:"1,150px base render cap · FXAA, sharpening, extra arena detail",
   high:"1,560px base render cap · richer effects",
   ultra:"2,300px base render cap · highest resolution and full detail"
 };
@@ -1497,6 +1835,13 @@ function updateBindingButtons(message){
 function unassignedKey(code){
   return keys.has(code)&&!Object.values(keyBindings).includes(code);
 }
+function contractsHtml(){
+  const g=game;if(!g||!g.contracts)return "";
+  return '<h3 class="settings-heading">Contracts</h3><div class="contract-list">'+g.contracts.map(c=>{
+    const value=Math.min(c.goal,contractValue(c));
+    return '<div class="contract'+(c.done?" done":"")+'"><span>'+c.text+'</span><b>'+(c.done?"DONE":number(value)+" / "+number(c.goal))+'</b><small>+'+c.xp+' XP · +'+number(c.credits)+' credits</small></div>';
+  }).join("")+'</div>';
+}
 function sectorOverview(){
   const {map,player,box}=game;
   const {size,cells}=map;
@@ -1506,6 +1851,7 @@ function sectorOverview(){
     if(s.type!=="box"||s.slot===box.slot)seen.set(placedMapIndex(s.x,s.z),marks[s.type]);
   }
   for(const d of map.doors)if(!d.open)seen.set(placedMapIndex(d.x,d.z),"D");
+  for(const spot of map.intel||[])if(!(profile.intel[map.spec.id]||[]).includes(spot.index))seen.set(placedMapIndex(spot.x,spot.z),"I");
   seen.set(placedMapIndex(player.x,player.z),"@");
   let grid="";
   for(let z=1;z<size-1;z++)for(let x=1;x<size-1;x++){
@@ -1514,7 +1860,7 @@ function sectorOverview(){
     const terrainClass=ground==="shallows"?" flooded":ground==="grate"?" grated":TERRAIN[ground]?.outdoor?" outdoors":"";
     grid+='<span class="'+(cells[i]?'tile':'')+terrainClass+(mark?' mark':'')+'">'+mark+'</span>';
   }
-  return '<div class="sector-map" style="--map-columns:'+(size-2)+'" aria-hidden="true">'+grid+'</div><p class="map-legend">@ You · D Bulkhead · W Wall weapon · B Current mystery box · G Gum Machine · P Power · + Perk · R Reforge · T Trap</p><p class="map-legend terrain-legend"><span>Open air</span><span>Water</span><span>Grating</span></p>';
+  return '<div class="sector-map" style="--map-columns:'+(size-2)+'" aria-hidden="true">'+grid+'</div><p class="map-legend">@ You · D Bulkhead · W Wall weapon · B Current mystery box · G Gum Machine · P Power · + Perk · R Reforge · T Trap · I Unlogged intel</p><p class="map-legend terrain-legend"><span>Open air</span><span>Water</span><span>Grating</span></p>';
 }
 function showMenu(type){
   if(!menu)previousFocus=document.activeElement;
@@ -1524,11 +1870,12 @@ function showMenu(type){
   panel.dataset.menu=type;
   const title={
     help:"Field guide",settings:"Settings",graphics:"Graphics",bindings:"Keybinds",pause:"Paused",map:"Sector map",
+    credits:"Credits",operators:"Operators",records:"Records",
     result:game?.won?"Floodline held":"Signal lost",unsupported:"3D unavailable",restart:"Restart run?",exit:"Leave this run?"
   };
   $("panel-title").textContent=title[type];
   if(type==="help"){
-    content.innerHTML='<dl class="guide">'+helpRows().map(([key,text])=>'<dt>'+key+'</dt><dd>'+text+'</dd>').join("")+'</dl><p>The mystery box starts in your sector and relocates after every fifth roll. Wall buys and mystery-box rewards go to the matching primary, sidearm, or knife slot. Restore power for traps, perks, and weapon reforging. Last Breath can revive you once per purchase. Hunter waves award maximum ammo.</p>'+buttons(outline("back","Close"));
+    content.innerHTML='<dl class="guide">'+helpRows().map(([key,text])=>'<dt>'+key+'</dt><dd>'+text+'</dd>').join("")+'</dl><p>The mystery box starts in your sector and relocates after every fifth roll. Wall buys and mystery-box rewards go to the matching primary, sidearm, or knife slot. Restore power for traps, perks, and weapon reforging. Last Breath can revive you once per purchase. Hunter waves award maximum ammo. Every tenth round sends a boss: the Warden at 10, 30 and 50, the Pale Matriarch at 20 and 40. Mutes and the Matriarch smother perks nearby. Contracts pay XP and credits; XP raises your rank in Records, and weapon kills unlock camos you can equip there.</p>'+buttons(outline("back","Close"));
   }
   if(type==="settings"){
     const limits=FPS_LIMITS.map(limit=>'<option value="'+limit+'">'+(limit?limit+' FPS':'Uncapped')+'</option>').join("");
@@ -1542,6 +1889,7 @@ function showMenu(type){
       '<label class="setting">Difficulty<select id="difficulty" '+(game&&!game.ended?'disabled':'')+'><option value="relaxed">Relaxed</option><option value="standard">Standard</option><option value="hard">Hard</option></select></label>'+
       '<label class="setting">Look sensitivity<input type="range" id="sensitivity" min=".35" max="2.25" step=".05"></label>'+
       '<label class="setting">Sound volume<input type="range" id="volume" min="0" max="1" step=".05"></label>'+
+      '<label class="setting">Round announcer stingers<input type="checkbox" id="stingers"></label>'+
       buttons(outline("graphics","Graphics"),outline("bindings","Keybinds"),logButton(),game&&!game.ended?primary("resume","Resume"):primary("back","Done"));
     fillSettings();
   }
@@ -1577,13 +1925,92 @@ function showMenu(type){
     const rows=Object.entries(controls).map(([id,[label]])=>'<div class="binding"><span>'+label+'</span><button data-action="bind" data-bind="'+id+'" aria-label="Set '+label+' key" aria-pressed="false">'+displayKey(keyBindings[id])+'</button></div>').join("");
     content.innerHTML='<p class="setting-note">Select an action and press a key. Escape opens the pause menu. Left and right mouse buttons fire and aim.</p><div class="binding-grid">'+rows+'</div><p class="binding-status" id="binding-status" aria-live="polite"></p>'+buttons(outline("reset-bindings","Reset defaults"),primary("settings","Back to settings"));
   }
+  if(type==="credits"){
+    const people=[
+      ["999frv3","Owner · project direction, arenas, art brief"],
+      ["codex","Engineering · engine, renderer, gameplay passes"]
+    ];
+    const licences=[
+      ["Barlow Condensed","SIL Open Font License 1.1","barlow-OFL.txt"],
+      ["AMD FidelityFX Super Resolution 1","MIT licence, ported to WebGL 2","fsr1-LICENSE.txt"],
+      ["CAL:BAZ source","Original work, no third-party game assets",""]
+    ];
+    content.innerHTML=
+      '<h3 class="settings-heading">Built by</h3><div class="credit-list">'+
+      people.map(([who,what])=>'<div class="credit"><strong>'+who+'</strong><span>'+what+'</span></div>').join("")+
+      '</div><p class="setting-note">Taken from the repository history at github.com/999frv3/last-signal. Every commit is either '+
+      '999frv3 or codex; no other contributors exist on the remote.</p>'+
+      '<h3 class="settings-heading">Third-party licences</h3><div class="credit-list">'+
+      licences.map(([name,terms,file])=>'<div class="credit"><strong>'+name+'</strong><span>'+terms+
+        (file?' · <code>'+file+'</code>':'')+'</span></div>').join("")+
+      '</div><p class="setting-note">CAL:BAZ is an original game. It is inspired by the survival-shooter genre but shares no '+
+      'code, art, audio or names with any commercial title, and is not affiliated with or endorsed by one.</p>'+
+      buttons(outline("back","Close"));
+  }
+  if(type==="operators"){
+    const p=game?.player;
+    const rows=[
+      ["Operator","Mara Voss · Flood Rescue"],
+      ["Start loadout",p?p.loadout.map(gun=>gun?WEAPONS[gun.id].name:"Empty").join(" · "):"Rivet 9 · Rescue Knife"],
+      ["Armour","3 plates, each stops one hit fully"],
+      ["Tacticals","Flashbang and smoke canister, restock at the reforge bench"],
+      ["Lethals","Molotov · Frag · Arc, one extra per round"],
+      ["Specialist","Overdrive at 100%: faster, +60% damage, -45% damage taken"],
+      ["Scorestreaks","Recon Sweep 600 · Munitions Drop 900 · Sentry Post 1250"]
+    ];
+    const perks=Object.entries(PERKS).map(([id,perk])=>
+      '<div class="perk-chip" style="--perk:'+perk.color.map(v=>Math.round(v*255)).join(",")+'">'+
+      '<strong>'+perk.name+'</strong><span>'+perk.info+'</span><small>'+number(perk.price)+'</small></div>').join("");
+    content.innerHTML='<dl class="guide operator-guide">'+
+      rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join("")+
+      '</dl><h3 class="settings-heading">Field perks</h3><div class="perk-grid">'+perks+'</div>'+
+      buttons(outline("back","Close"));
+  }
+  if(type==="records"){
+    const rank=rankFor(profile.xp);
+    const toNext=rank.next?" · "+number(rank.next-profile.xp)+" XP to "+RANKS[rank.index+1].name:" · maximum rank";
+    const arenas=MAPS.map(map=>{
+      const stats=arenaProgress[map.id]||{round:0,wins:0};
+      const intel=(profile.intel[map.id]||[]).length;
+      return '<div class="record-row"><span>'+map.name+'</span><b>'+(stats.round?roundLabel(stats.round):"—")+
+        '</b><small>'+(intel?intel+"/3 intel":"")+(intel&&stats.wins?" · ":"")+(stats.wins?stats.wins+" cleared":"")+'</small></div>';
+    }).join("");
+    const cams=Object.entries(WEAPONS).map(([id,def])=>{
+      const stats=profile.camos[id]||{kills:0,heads:0,camo:"standard"};
+      const unlocked=Object.keys(CAMOS).filter(c=>c==="standard"||camoUnlocked(id,c));
+      const buttons=unlocked.map(c=>'<button class="camo-btn'+(stats.camo===c?" active":"")+'" data-action="camo" data-gun="'+id+'" data-camo="'+c+'" aria-pressed="'+(stats.camo===c)+'">'+CAMOS[c].name+'</button>').join("");
+      const nextCamo=Object.entries(CAMOS).find(([c])=>c!=="standard"&&!camoUnlocked(id,c));
+      const progress=nextCamo?nextCamo[1].name+" · "+nextCamo[1].info:"All camos unlocked";
+      return '<div class="camo-row"><span><strong>'+def.name+'</strong><small>'+progress+'</small></span>'+
+        '<span class="camo-stats">'+number(stats.kills)+' kills<br>'+number(stats.heads)+' headshots</span>'+
+        '<div class="camo-btns">'+buttons+'</div></div>';
+    }).join("");
+    content.innerHTML=
+      '<div class="rank-card"><span class="rank-name">'+rank.name+'</span><span class="rank-xp">'+number(profile.xp)+' XP'+toNext+'</span>'+
+      '<div class="xp-track"><i style="width:'+Math.round(rank.progress*100)+'%"></i></div></div>'+
+      '<div class="results"><span><b>'+profile.runs+'</b> Deployments</span><span><b>'+number(profile.kills)+'</b> Lifetime kills</span><span><b>'+profile.bosses+'</b> Bosses down</span></div>'+
+      '<p class="setting-note">Rank bonuses: '+RANK_BONUSES.map(([level,text])=>RANKS[level].name+" — "+text).join(" · ")+'.</p>'+
+      '<h3 class="settings-heading">Weapon camos</h3><p class="setting-note">Kills with a weapon unlock its camos; pick one here and it is applied to that weapon in game.</p>'+
+      '<div class="camo-list">'+cams+'</div>'+
+      '<h3 class="settings-heading">Per arena</h3><div class="record-list">'+arenas+'</div>'+
+      buttons(outline("back","Close"));
+  }
   if(type==="pause"){
-    content.innerHTML='<p>'+game.map.spec.name+' · Round '+roundLabel(game.round)+'</p>'+(lockInterrupted?'<p class="setting-note">Mouse capture was interrupted. Select Resume to capture it again.</p>':"")+buttons(primary("resume","Resume"),outline("map","Sector map"),outline("settings","Settings"),outline("restart","Restart"),outline("exit","Main menu"));
+    const lord=game.enemies.find(enemy=>enemy.boss);
+    content.innerHTML='<p>'+game.map.spec.name+' · Round '+roundLabel(game.round)+' · '+(lord?ENEMY_STATS[lord.kind].name+" loose":"no boss loose")+'</p>'+
+      (lockInterrupted?'<p class="setting-note">Mouse capture was interrupted. Select Resume to capture it again.</p>':"")+
+      contractsHtml()+
+      buttons(primary("resume","Resume"),outline("map","Sector map"),outline("settings","Settings"),outline("restart","Restart"),outline("exit","Main menu"));
   }
   if(type==="map")content.innerHTML=sectorOverview()+buttons(primary("resume","Resume"),outline("pause","Pause menu"),outline("help","Field guide"));
   if(type==="result"){
     const g=game;
-    content.innerHTML='<p>'+g.map.spec.name+' · '+g.difficulty.name+'</p><div class="results"><span><b>'+g.cleared+'/50</b> Rounds cleared</span><span><b>'+number(g.kills)+'</b> Kills</span><span><b>'+number(g.earned)+'</b> Credits earned</span></div>'+buttons(primary("start","Play again"),logButton(),outline("home","Main menu"));
+    const mode=g.mode||MODES.survival;
+    const total=mode.rounds===Infinity?"endless":mode.rounds;
+    const rank=rankFor(profile.xp),promoted=rank.name!==g.rankBefore;
+    content.innerHTML='<p>'+g.map.spec.name+' · '+g.difficulty.name+' · '+mode.name+'</p><div class="results"><span><b>'+g.cleared+'/'+total+'</b> Rounds cleared</span><span><b>'+number(g.kills)+'</b> Kills</span><span><b>'+number(g.earned)+'</b> Credits earned</span></div>'+
+      '<div class="results"><span><b>+'+number(g.xp)+'</b> XP earned</span><span><b>'+rank.name+'</b> '+(promoted?"Promoted":"Rank")+'</span><span><b>'+(g.contracts||[]).filter(c=>c.done).length+'/3</b> Contracts</span></div>'+
+      contractsHtml()+buttons(primary("start","Play again"),logButton(),outline("home","Main menu"));
   }
   if(type==="restart")content.innerHTML='<p>Restart from round 1 with a fresh loadout.</p>'+buttons(primary("start","Restart run"),outline("back","Cancel"));
   if(type==="exit")content.innerHTML='<p>Return to the main menu and end this run.</p>'+buttons(primary("home","Leave run"),outline("back","Cancel"));
@@ -1677,13 +2104,30 @@ document.addEventListener("click",event=>{
   if(action==="audio")toggleAudio();
   if(action==="pause")pause();
   if(action==="map")pause("map");
-  if(["help","settings","graphics","bindings","restart","exit"].includes(action))showMenu(action);
+  if(["help","settings","graphics","bindings","restart","exit","credits","operators","records"].includes(action))showMenu(action);
   if(action==="bind"){binding=b.dataset.bind;updateBindingButtons("Press a key for "+controls[binding][0].toLowerCase()+". Escape cancels.");}
   if(action==="reset-bindings"){
     binding=null;
     Object.assign(keyBindings,defaultBindings);
     saveLocal("last-signal-bindings",keyBindings);
     updateBindingButtons("Default bindings restored.");
+  }
+  if(action==="camo"){
+    const gunId=b.dataset.gun,camo=b.dataset.camo;
+    if(WEAPONS[gunId]&&Object.hasOwn(CAMOS,camo)&&camoUnlocked(gunId,camo)){
+      gunProgress(gunId).camo=camo;saveProfile();
+      if(game&&!game.ended)game.camos=camoMap();
+      showMenu("records");
+    }
+    return;
+  }
+  if(action==="mode"){
+    if(!Object.prototype.hasOwnProperty.call(MODES,b.dataset.mode))return;
+    settings.mode=b.dataset.mode;
+    saveLocal("last-signal-settings",settings);
+    refreshModes();
+    mapRecord();
+    return;
   }
   if(action==="pick"){
     chosen=Number(b.dataset.map);
