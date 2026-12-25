@@ -447,7 +447,7 @@ function start(spec=MAPS[chosen]){
   game.rankBefore=rank.name;
   game.camos=camoMap();
   game.contracts=pickContracts(game.mode);
-  if((profile.intel[spec.id]||[]).length>=3)game.box.free=true;
+  if((profile.intel[spec.id]||[]).length>=3){game.box.free=true;game.points+=600;}
   if(rank.index>=5)game.player.armor=1;
   if(rank.index>=10)game.player.tacticals[2]=1;
   if(rank.index>=15)game.points+=500;

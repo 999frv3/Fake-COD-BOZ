@@ -1,193 +1,132 @@
-# CAL:BAZ 1.5.0 — sharper picture, fuller arenas, more gear
+# CAL:BAZ 1.5.0 — fifteen arenas, three modes, more gear
 
-## Sharper image without a new GPU cost
-- Low and Medium no longer render at half resolution: the Low preset base cap
-  moved from 640px to 780px and Medium from 1,000px to 1,150px.
-- Both presets now run a single-pass FXAA + light sharpen at present time, so
-  edges stop looking stair-stepped when the internal frame is stretched.
-- The surface atlas (`environment.webp`) gets mipmaps and up to 8x anisotropic
-  filtering on upload, which removes the shimmering/speckled concrete and wood
-  when walls are seen at a grazing angle. One-time upload cost only.
-- Low `details:0` geometry is unchanged; the extra props below are the only
-  new triangles and only the four large arenas receive them.
+This release rolls up everything added since 1.2.1: four large arenas, three
+game modes, fourteen new weapons, new perks and tacticals, two bosses, a
+service record, a rebuilt lobby, and a substantial graphics pass. The
+intentionally misspelled parody map names are untouched.
 
-## The four large arenas are no longer empty rooms
-Causeway Nine, Kiln Row, Beacon Reach and Salt Lab each gained six landmarks
-from their own kit (pump/bulk/panel, press/sluice, receiver/bulk, tanks) plus
-six cover crates and five extra lamps. Sightlines are broken up, the holdout floor still passes the
-reachability audit for all 15 arenas, and the four menu cards were re-shot
-in-engine (corner room with the landmark and checker/grate floor in view).
+## Arenas — fifteen in total
 
-## New weapons (34 total, 25 wall racks)
-- Sable 12 — automatic scattergun, 1,985 on the wall.
-- Pike 30 — semi-auto rifle, 2,175 on the wall.
-- Wisp — machine sidearm, mystery box.
-- Anvil — heavy slugger, mystery box (weighted twice).
+Alongside the original eleven arenas are four 33x33 holdouts:
 
-## New perks and a third tactical
-- Deadeye — headshots deal 35% more damage (1,700).
-- Grit — take 18% less damage once armor is gone (1,600).
-- Snare Canister — a third tactical throwable. Enemies standing in the purple
-  cloud are slowed to 42% speed for 6.5 seconds. Restock fills every canister
-  to a cap of 2; HUD reads `2F 1S 1N`.
+- **Causeway Nine** — freight dock
+- **Kiln Row** — brickworks
+- **Beacon Reach** — relay station
+- **Salt Lab** — research annex
+
+Each has a central hall and four corner rooms joined by long corridors, with
+holdout stations, mystery boxes, perk machines and wall racks spread across all
+five sectors. Each large arena also gained six kit-specific landmarks, six cover
+crates and five extra lamps, and their menu cards were re-shot in-engine.
+
+## Three game modes
+
+- **Survival** — fifty rounds, then extraction.
+- **Horde** — endless waves with 30% more spawns and no finish line.
+- **Blitz** — shorter prep, 75% heavier waves and 45% richer round bonuses.
+
+Choose a mode on the Solo Survival screen next to the difficulty; it carries
+through the HUD, spawn pacing, round bonuses and the result panel.
+
+## Weapons and gear
+
+- **37 weapons** (35 firearms and 2 knives), with **25 wall racks**.
+- **14 new weapons since 1.2.1:** Verdict 44 revolver, Gale 90 SMG, Brig 74
+  carbine, Hammerhead belt-fed support, Hailstorm triple scattergun, Osprey LR
+  marksman, Tor breaching scattergun, Sable 12 auto scattergun, Pike 30 rifle,
+  Wisp machine sidearm, Anvil heavy slugger, and the wonder weapons Stormvein,
+  Rift Cannon and Hoarfrost Coil.
+- **3 new perks** (9 total): Deadeye (+35% headshot damage), Grit (18% damage
+  reduction once armor is gone) and Riot Plating (+2 armor plates; each plate
+  stops a whole hit).
+- **2 new tacticals** (4 total): the Snare Canister slows enemies inside its
+  purple cloud to 42% speed for 6.5 seconds; the Barricade Kit deploys a
+  physical lane blocker that the horde must hack apart.
+- **4 new kill drops** (10 total): Deep Freeze, Frenzy, Blind Spot and Jackpot,
+  joining Max Ammo, Double Credits, Overcharge, Repair Kit, Surge and Box Rush.
+- **5 new enemy types** (11 total): Crawler, Bloater, Mute, and the bosses
+  Warden (every tenth round) and Pale Matriarch (every twentieth round).
+
+## Progression and records
+
+- **Service record** persisted between runs: 20 ranks from Recruit to Legend,
+  with deployment bonuses at rank 5 (one armor plate), rank 10 (a Snare
+  Canister) and rank 15 (500 starting credits).
+- **Weapon camos**: Riverbed, Gilded, Kiln, Floodlight and Blight unlock from
+  kills and headshots and can be equipped in Records.
+- **Contracts**: three objectives are picked each run from a pool of ten and
+  pay XP and credits on completion.
+- **Intel caches**: three per arena. Finding all three unlocks that arena's
+  supply cache — +600 starting credits and a free first mystery-box roll.
+- **New lobby and panels**: a mission-select lobby with live arena card and
+  menu rows for Deploy, Operators, Records, Graphics, Settings, Field Guide and
+  Credits. Operators shows loadout, gear and perk prices; Records shows best
+  round, kills, clears and per-arena history; Credits lists contributors and
+  third-party licenses. The mobile layout collapses cleanly with no overflow.
+
+## Graphics and performance
+
+- **More geometry at higher detail:** floor seams, grooves and deterministic
+  debris; wall skirting, courses, damp streaks and chipped corners; door
+  lintels and jambs; zombie belts, collars, hems, facial structure and wounds;
+  and persistent corpses with blood pools (capped at 5 on Low and 10 above,
+  cleared after 26 seconds). Low keeps its previous world vertex count.
+- **Chunked world rendering:** map geometry is split into 9-unit chunks and
+  culled against the view frustum and fog distance, keeping the large arenas
+  cheap to draw.
+- **Sharper Low and Medium:** the base width caps moved from 640px to 780px
+  and 1,000px to 1,150px, with single-pass FXAA plus a light sharpen at present
+  time.
+- **Cleaner atlas sampling:** `environment.webp` now gets mipmaps and up to 8x
+  anisotropic filtering on upload, reducing shimmer on grazing-angle walls.
 
 ## Fixes
-- Tactical throw no longer dead-ends when the selected canister is empty: any
-  canister still carried is thrown next.
-- Restock no longer silently eats credits at the old 6-canister sum; it checks
-  each canister individually, keeps the "Need N more credits" alert when a
-  purchase fails, and caps every canister at 2.
-- Flashbangs freeze the entire enemy update again, including barricade tearing
-  and point-blank attacks, for the full stun duration.
-- The inline favicon is back, so loading the game produces no 404, and Sapper's
-  description matches the 20% armor/tactical/trap discount.
 
-# CAL:BAZ 1.4.0 — bigger arenas, game modes and more guns
-
-## New: four spacious arenas
-Causeway Nine (freight dock), Kiln Row (brickworks), Beacon Reach (relay
-station) and Salt Lab (research annex). Each is a 33x33 grid against the
-existing 29: a central hall with four corner rooms set far apart and long
-corridors between them, so crossing the floor is a real decision instead of a
-few steps. The holdout stations, mystery boxes, perk machines and wall racks
-are spread across all five sectors.
-
-## New: three game modes
-- **Survival** — the original fifty rounds, then extraction.
-- **Horde** — endless waves with 30% more spawns and no finish line.
-- **Blitz** — short prep, 75% heavier waves, 45% richer round bonuses.
-
-Pick a mode on the Solo Survival screen next to the difficulty, and it carries
-into the HUD, the round pacing and the result panel.
-
-## New: eight weapons
-Verdict 44 (heavy revolver), Gale 90 (high-rate SMG), Brig 74 (compact
-carbine), Hammerhead (belt-fed support), Hailstorm (triple scattergun), Osprey
-LR (semi-auto marksman) and Tor (breaching scattergun), plus the existing
-arsenal. All eight are in the mystery box; seven are on wall racks, at prices
-from 1,750 to 2,850.
-
-## How the bigger maps stay cheap
-The world mesh is now split into 9-unit chunks at build time and each chunk is
-tested against the view frustum and the fog distance before it is drawn. On a
-29-tile arena that is 32 chunks, of which 11–13 are submitted per view; a
-33-tile arena adds grid space but only carved tiles build geometry, so the
-per-frame cost stays flat. Measured on the new arenas: 11–13 chunks drawn, and
-the Low preset world vertex count is unchanged.
-
-## Verified
-- All 15 arenas: every room reachable from spawn, every station beside open
-  floor, every window facing open floor, no console errors.
-- `audit.js` 8/8 and `audit2.js` 17/17 (reachability, racks, counters).
-
+- Scorestreak readiness is recomputed after spending, so unaffordable tiers no
+  longer remain marked READY.
+- Long Haul now grants 22% faster sprint and longer slides; its description
+  matches. Sapper's description matches the real 20% armor/tactical/trap
+  discount.
+- Throwing a tactical falls through to any other stocked canister instead of
+  dead-ending on an empty slot.
+- Restock caps each canister individually at 2, charges per restock, and keeps
+  the "Need N more credits" alert when a purchase fails.
+- Flashbangs freeze the entire enemy update — movement, barricade tearing and
+  point-blank attacks — for the full stun duration.
+- Repairs feed the specialist ultimate meter as well as the credit payout.
+- Every arena has a resupply vendor; stations, traps, wall racks and kiosks are
+  placed on reachable, non-overlapping floor.
+- Restored the inline favicon so loading produces no 404.
+- Fixed mobile lobby horizontal overflow below 860px.
 
 ## Run it
+
+**Web:** serve the repo root over HTTP (opening via `file://` can block asset
+loads) and open the page:
+
 ```sh
-cd cal-baz
-python3 -m http.server 8000   # then open http://localhost:8000/
+python3 -m http.server 8000
+# http://localhost:8000/
 ```
 
-## New: COD:BOZ-style lobby
-The start screen is now a mission-select lobby rather than a small box of
-buttons: full-bleed command-room backdrop, oversized title, a numbered vertical
-menu (deploy / operators / records / graphics / settings / field guide /
-credits) with a highlighted Deploy row, a live arena card showing the next
-deployment and your best round on it, and a status footer.
+**Desktop:** download the archive for your OS from this release, extract the
+whole archive, then launch:
 
-Closing the arena picker now refreshes the card, so the arena you chose is the
-one shown on the lobby.
+| System | Launch |
+| --- | --- |
+| Windows x64 | `Last Signal.exe` |
+| Linux x64 | `last-signal` |
+| macOS Apple Silicon or Intel | `Last Signal.app` |
 
-## New: three panels
-- **Credits** — the real contributors, taken from the repository history, plus
-  third-party licences and a plain statement that the game shares no assets
-  with any commercial title.
-- **Operators** — current loadout, armour, tacticals, lethals, specialist and
-  scorestreak costs, and every field perk with its price.
-- **Records** — best round, best kills, full clears and a per-arena table.
-
-Contributor facts checked against the remote: the only authors in the history
-are `999frv3` and `codex`. No other contributors exist on GitHub.
-
-## Bugs fixed
-1. **Scorestreak slots stayed "READY" after firing.** Readiness was not
-   recomputed after the score was spent, so a slot sitting below its cost could
-   still be fired for free. Readiness now derives from the score every time.
-2. **The "Long Haul" perk sold a system that did not exist.** Its text promised
-   "sprint costs no stamina" for 1200 credits, but the game has no stamina
-   mechanic at all — the perk did nothing except shorten the melee lunge.
-   It now gives 22% faster sprint and noticeably longer slides, and the
-   description matches.
-3. Mobile layout: the lobby collapses to one column under 860px with the arena
-   card below the menu, and no horizontal overflow at 390px.
+Check downloads against `CAL-BAZ-SHA256SUMS.txt`.
 
 ## Verified
-`audit.js` — 8/8 (armour, smoke, tacticals, ultimate, vendor on all 11 arenas,
-marker, live run, no console errors).
-`audit2.js` — every interactable reachable on all 11 arenas, no wall racks
-embedded in walls, counters stay finite.
-Menu checks — 7 lobby rows, card populated, all six panels open, arena pick
-propagates to the card, deploy works from the new markup.
 
-## Graphics: walls, floors and zombies
-
-The renderer gained real geometry rather than a colour tweak, and every addition
-is gated by the quality preset's detail level, so the Low preset never pays for
-detail it does not draw.
-
-**Floors** — slab seams and a groove grid, per-tile grime and pitting, small
-debris (bolts, glass, brass) placed deterministically so wear does not shimmer
-between frames. Grates get cross-braces and bolt heads; boardwalks get
-end-joints and nail heads; checker tile gets chipped and scuffed squares.
-
-**Walls** — skirting with a stripe band, horizontal construction courses across
-the upper wall, vertical damp streaks, an exposed panel edge and a chipped
-corner patch. Door openings got a lighter lintel and jamb so they read as a
-frame instead of a hole. All of it lies on the existing wall plane, so no
-collision or navigation changed.
-
-**Zombies** — belts with buckles, collars, hems, lapel edges, shoulder seams, a
-torn underarm and a rib wound; heads gain a jaw, cheekbones, ears and a brow
-ridge. Kinds keep their silhouettes, so the brute is still large and the hunter
-still crouched.
-
-**Corpses** — a killed zombie now leaves a body where it fell instead of
-vanishing: torso, hips and head lying flat, slack limbs when the detail level
-allows, a blood pool and a head wound, each rotated to its own yaw. Bodies are
-capped at 5 on Low and 10 above, and clear after 26 seconds, so the floor never
-becomes a pile of geometry.
-
-### Measured cost
-World geometry, one arena, before → after:
-
-| Preset | Before | After | Change |
-|---|---|---|---|
-| Low | 93,750 | 93,750 | none |
-| Medium | 95,622 | 151,278 | +58% |
-| High | 95,814 | 171,504 | +79% |
-| Ultra | 95,814 | 183,252 | +91% |
-
-Per-zombie geometry at Low detail rose 15% (9,744 → 11,256 vertices for six
-kinds), which is a small per-frame cost. Medium and above roughly double, which
-is the point of the higher presets.
-
-### Verified for this change
-- All 44 combinations of 11 arenas × 4 presets build without throwing.
-- `audit.js` 8/8, `audit2.js` all arenas reachable with sane counters, no
-  console errors.
-- Screenshots recaptured in `artifacts/after/` (menu, deployment, in-game,
-  horde, zombie line-up, wall detail).
-
-### A bug this work introduced and fixed
-While adding the wall detail I broke the door-opening code path: one plane call
-passed six arguments against a five-parameter function, so a number landed in
-the colour slot. That threw on the first arena and stopped the game from
-starting at all. It is fixed and the build is now checked on every arena and
-preset.
-
-## Not done — be aware
-- **I cannot see rendered images.** The geometry is verified structurally (it
-  builds, it is measured, the game runs), but whether it actually *looks* more
-  realistic is a judgement I cannot make. Please look at `artifacts/after/` and
-  tell me what still reads as flat or fake.
-- Bodies are static after they fall; they do not tumble or settle on stairs.
-- The GitHub release workflow still has never executed for real.
+- `audit.js`: 11/11 checks pass with no console or page errors (vendors,
+  armor, tactical fallthrough, streak spend, flash stun, restock, ultimate
+  charge, smoke, drop marker, live gameplay).
+- All 15 arenas load cleanly with one vendor each; stations are reachable and
+  no console errors appear during a browser smoke pass.
+- Desktop payloads for Linux x64, Windows x64, macOS arm64 and macOS x64 are
+  built from this source at version 1.5.0 and verified against their SHA-256
+  checksums.
